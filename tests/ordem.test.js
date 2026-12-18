@@ -47,3 +47,13 @@ test('perfil geral junta mercados', () => {
   assert.equal(g.compras, 1);
   assert.ok(g.cat.bebidas.pos < g.cat.limpeza.pos);
 });
+
+test('aprende no meio da compra, medindo contra o total de itens', () => {
+  // 2 de 6 itens pegos: o primeiro fica no começo, o segundo a 1/5 do caminho.
+  const p = aprender(perfilVazio(), [{ chave: 'banana', categoria: 'hortifruti' }, { chave: 'pao', categoria: 'padaria' }], { total: 6 });
+  assert.equal(p.compras, 1);
+  assert.equal(p.item.banana.pos, 0);
+  assert.equal(p.item.pao.pos, 0.2);
+  // Sem o total, 2 itens não bastam para ensinar.
+  assert.equal(aprender(perfilVazio(), [{ chave: 'a', categoria: 'outros' }, { chave: 'b', categoria: 'outros' }]).compras, 0);
+});

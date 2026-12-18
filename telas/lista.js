@@ -70,8 +70,8 @@ export default function telaLista(el, listaId) {
         : itens.length ? `<button class="btn full" id="bComecar" style="margin-bottom:12px">${ic('cart')}Começar compra</button>` : ''}
       ${itens.length ? `<div class="totais"><div><small>Previsto${t.semPreco ? ` (${t.semPreco} sem preço)` : ''}</small><b>${money(t.previsto)}</b></div><div><small>No carrinho</small><b>${money(t.carrinho)}</b></div></div>` : ''}
       ${sugestoesHtml()}
-      <div id="pend">${pend.length ? gruposHtml(pend, mId) : itens.length ? `<div class="vazio"><p><b>Tudo pego</b></p><p class="small">Toque em Finalizar quando passar no caixa.</p></div>` : vazioHtml()}</div>
-      ${pegos.length ? `<div class="secao"><span>No carrinho · ${pegos.length}</span><button class="link small" id="bLimpar">Tirar da lista</button></div>
+      <div id="pend">${pend.length ? gruposHtml(pend, mId) : itens.length ? `<div class="vazio"><p><b>Tudo pego</b></p><p class="small">${l.compra ? 'Toque em Finalizar quando passar no caixa.' : 'Desmarque um item para comprar de novo.'}</p></div>` : vazioHtml()}</div>
+      ${pegos.length ? `<div class="secao"><span>Itens pegos · ${pegos.length}</span></div>
         <div class="itens">${pegos.map(i => itemHtml(i, mId)).join('')}</div>` : ''}`;
     novos.clear();
   }
@@ -140,7 +140,6 @@ export default function telaLista(el, listaId) {
     if (id === 'bMercado') escolherMercado();
     if (id === 'bComecar') comecar();
     if (id === 'bFim') finalizar();
-    if (id === 'bLimpar') { const n = D.itensDa(listaId).filter(i => i.pego).length; D.limparPegos(listaId); toast(`${n} ${n === 1 ? 'item tirado' : 'itens tirados'} da lista`); }
   });
 
   function alternar(id) {
@@ -155,6 +154,34 @@ export default function telaLista(el, listaId) {
     }
     ultimoTocado = id;
     D.marcar(id, !it.pego);
+    if (!it.pego) perguntarPreco(id);
+  }
+
+  /** Ao marcar um item: sempre pergunta quanto custou (digitar ou foto da etiqueta). */
+  function perguntarPreco(id) {
+    const it = D.item(id);
+    if (!it) return;
+    const ult = D.ultimoPreco(it.chave, mercadoAtual());
+    const { el: f, fechar } = folha(`<h2>${esc(it.nome)}</h2>
+      <p class="muted" style="margin-top:0">Quanto custou${it.qtd > 1 && !it.porKg ? ' cada um' : ''}?</p>
+      <div class="linha2"><input class="campo" id="qV" inputmode="decimal" placeholder="R$ 0,00" autocomplete="off">
+        <button class="btn sec" id="qFoto" style="flex:0 0 auto">${ic('camera')}Foto</button></div>
+      ${ult ? `<div class="cats"><button id="qUlt">Mesmo da última vez: ${money(ult.preco)}${ult.porKg ? '/kg' : ''}</button></div>` : ''}
+      <label class="check-linha"><input type="checkbox" id="qKg" ${(it.porKg || ult?.porKg) ? 'checked' : ''}> Preço por kg (vendido a peso)</label>
+      <div class="botoes"><button class="btn sec" data-fechar>Pular</button><button class="btn" id="qOk">Salvar</button></div>`);
+    const campo = f.querySelector('#qV');
+    setTimeout(() => campo.focus(), 250);
+    const usar = (preco, porKg) => { campo.value = preco.toFixed(2).replace('.', ','); f.querySelector('#qKg').checked = !!porKg; };
+    f.querySelector('#qUlt')?.addEventListener('click', () => usar(ult.preco, ult.porKg));
+    f.querySelector('#qFoto').onclick = async () => { const r = await fotografarEtiqueta(); if (r?.preco) usar(r.preco, r.porKg); };
+    const salvar = () => {
+      const v = paraValor(campo.value);
+      if (!v) { campo.focus(); return; }
+      D.atualizarItem(id, { preco: v, porKg: f.querySelector('#qKg').checked });
+      fechar();
+    };
+    f.querySelector('#qOk').onclick = salvar;
+    campo.addEventListener('keydown', (e) => { if (e.key === 'Enter') salvar(); });
   }
 
   async function escolherMercado() {
@@ -189,21 +216,20 @@ export default function telaLista(el, listaId) {
     const t = D.totais(listaId, mercadoAtual());
     const { el: f, fechar } = folha(`<h2>Terminar a compra</h2>
       <p class="muted">${pegos.length} ${pegos.length === 1 ? 'item pego' : 'itens pegos'} · ${money(t.carrinho)} no carrinho${faltam ? ` · ${faltam} não ${faltam === 1 ? 'pego fica' : 'pegos ficam'} na lista` : ''}</p>
-      ${pegos.length >= 3 && mercadoAtual() ? `<p class="dica" style="margin-top:8px">${ic('route')} O Zupi vai aprender o caminho de ${esc(D.mercado(mercadoAtual())?.nome || 'deste mercado')} com esta compra.</p>` : ''}
-      <label class="check-linha"><input type="checkbox" id="cTirar" checked> Tirar da lista os itens pegos</label>
+      <p class="small muted" style="margin-top:8px">Os itens pegos continuam na lista, na parte de baixo. Para comprar de novo, é só desmarcar.</p>
       <div class="opcoes" style="margin-top:14px">
         <button class="opcao" id="bNota"><span class="op-ic">${ic('receipt')}</span><span class="op-tx"><b>Conferir com a nota fiscal</b><small>Tire uma foto do cupom: o Zupi aponta cobranças erradas</small></span></button>
         <button class="opcao" id="bSem"><span class="op-ic">${ic('check')}</span><span class="op-tx"><b>Terminar sem conferir</b></span></button>
         <button class="opcao" id="bCancelar"><span class="op-ic">${ic('undo')}</span><span class="op-tx"><b>Cancelar a compra</b><small>Não guarda nada no histórico</small></span></button>
       </div>`);
     const terminar = (nota) => {
-      const id = D.finalizarCompra(listaId, { tirarPegos: f.querySelector('#cTirar').checked });
+      const id = D.finalizarCompra(listaId);
       fechar();
       if (nota) conferirNota(id); else { toast('Compra guardada no histórico.'); }
     };
     f.querySelector('#bNota').onclick = () => terminar(true);
     f.querySelector('#bSem').onclick = () => terminar(false);
-    f.querySelector('#bCancelar').onclick = async () => { fechar(); if (await confirmar('Cancelar a compra?', 'Os itens continuam marcados como estão.', { ok: 'Cancelar compra' })) D.cancelarCompra(listaId); };
+    f.querySelector('#bCancelar').onclick = async () => { fechar(); if (await confirmar('Cancelar a compra?', 'Os itens continuam marcados, mas esta compra não ensina o caminho nem vai para o histórico.', { ok: 'Cancelar compra' })) D.cancelarCompra(listaId); };
   }
 
   // ---------------------------------------------------------------- Editar item

@@ -22,9 +22,11 @@ function atualizar(reg, observado) {
 
 /**
  * Ensina a ordem de uma compra. [sequencia]: itens na ordem em que foram pegos,
- * cada um { chave, categoria }. Devolve um perfil novo (não altera o recebido).
+ * cada um { chave, categoria }. [total]: quantos itens a compra tem ao todo (pegos e ainda
+ * por pegar). Com ele dá para aprender a cada item marcado, no meio da compra: a posição
+ * de cada item é medida contra o percurso inteiro. Devolve um perfil novo.
  */
-export function aprender(perfil, sequencia) {
+export function aprender(perfil, sequencia, { total = 0 } = {}) {
   const p = { compras: perfil?.compras || 0, cat: { ...(perfil?.cat || {}) }, item: { ...(perfil?.item || {}) } };
   const seq = [];
   const vistos = new Set();
@@ -32,8 +34,9 @@ export function aprender(perfil, sequencia) {
     if (!s?.chave || vistos.has(s.chave)) continue;
     vistos.add(s.chave); seq.push(s);
   }
-  if (seq.length < MIN_ITENS) return p;
-  const ult = seq.length - 1;
+  const tam = Math.max(seq.length, total || 0);
+  if (!seq.length || tam < MIN_ITENS) return p;
+  const ult = tam - 1;
   const porCat = {};
   seq.forEach((s, i) => {
     const r = i / ult;

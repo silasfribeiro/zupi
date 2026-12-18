@@ -206,6 +206,7 @@ export function marcar(id, pego = true, extra = {}) {
   const [k, it] = acharItem(id);
   if (!it) return;
   put(k, 'itens', { ...it, ...extra, pego, pegoEm: pego ? Date.now() : null, pegoPor: pego ? autor : null });
+  aprenderCompraAtual(it.listaId); // aprende na hora, a cada item marcado
 }
 
 export function limparPegos(listaId) { for (const it of itensDa(listaId)) if (it.pego) removerItem(it.id); }
@@ -237,37 +238,78 @@ export function itensOrdenados(listaId, mercadoId) {
 }
 
 // ---------------------------------------------------------------- Compra (modo mercado)
+// Sem mercado escolhido, o caminho é aprendido num perfil à parte, que entra no perfil geral.
+const SEM_MERCADO = '_sem_mercado';
+const idPerfil = (mercadoId) => mercadoId || SEM_MERCADO;
+
+/*
+ * Aprendizado a cada item marcado: ao começar a compra, guarda como o perfil do mercado
+ * estava ("base"). A cada marcação, o perfil é refeito a partir da base com a sequência
+ * de itens pegos até agora; assim nada conta duas vezes, desmarcar desfaz, e cancelar
+ * a compra devolve o perfil como era.
+ */
+function guardarBase(compraId, mercadoId) {
+  const pid = idPerfil(mercadoId);
+  put('p', 'aprendendo', { id: compraId, perfilId: pid, base: docs.p.c.perfis?.[pid] || null });
+}
+function devolverBase(compraId) {
+  const a = docs.p.c.aprendendo?.[compraId];
+  if (!a) return;
+  if (a.base) put('p', 'perfis', a.base); else if (docs.p.c.perfis?.[a.perfilId]) apagar('p', 'perfis', a.perfilId);
+  apagar('p', 'aprendendo', compraId);
+}
+function pegosDaCompra(listaId, c) {
+  return itensDa(listaId).filter(i => i.pego && i.pegoEm && i.pegoEm >= c.inicio - 60e3).sort((a, b) => a.pegoEm - b.pegoEm);
+}
+function aprenderCompraAtual(listaId) {
+  const k = onde(listaId); if (!k) return;
+  const c = docs[k].c.listas[listaId]?.compra;
+  if (!c) return;
+  if (!docs.p.c.aprendendo?.[c.id]) guardarBase(c.id, c.mercadoId); // compra começada em outro aparelho
+  const a = docs.p.c.aprendendo[c.id];
+  const pegos = pegosDaCompra(listaId, c);
+  const faltam = itensDa(listaId).filter(i => !i.pego).length;
+  const base = a.base || { ...perfilVazio(), id: a.perfilId };
+  const p = aprender(base, pegos.map(i => ({ chave: i.chave, categoria: i.categoria })), { total: pegos.length + faltam });
+  put('p', 'perfis', { ...p, id: a.perfilId });
+}
+
 export function comecarCompra(listaId, mercadoId) {
   const k = onde(listaId); if (!k) return;
   const l = docs[k].c.listas[listaId];
-  put(k, 'listas', { ...l, compra: { id: uuid(), mercadoId, inicio: Date.now(), por: autor } });
+  const id = uuid();
+  guardarBase(id, mercadoId);
+  put(k, 'listas', { ...l, compra: { id, mercadoId, inicio: Date.now(), por: autor } });
   const m = mercado(mercadoId); if (m) put('p', 'mercados', { ...m, usado: Date.now() });
 }
 export function trocarMercadoDaCompra(listaId, mercadoId) {
   const k = onde(listaId); if (!k) return;
   const l = docs[k].c.listas[listaId];
-  if (l.compra) put(k, 'listas', { ...l, compra: { ...l.compra, mercadoId } });
-  else put(k, 'listas', { ...l, mercadoId });
+  if (l.compra) {
+    // O que já foi aprendido vai para o mercado certo.
+    devolverBase(l.compra.id);
+    guardarBase(l.compra.id, mercadoId);
+    put(k, 'listas', { ...l, compra: { ...l.compra, mercadoId } });
+    aprenderCompraAtual(listaId);
+  } else put(k, 'listas', { ...l, mercadoId });
 }
 export function cancelarCompra(listaId) {
   const k = onde(listaId); if (!k) return;
   const l = docs[k].c.listas[listaId];
+  if (l.compra) devolverBase(l.compra.id);
   put(k, 'listas', { ...l, compra: null });
 }
 
 /**
- * Termina a compra: ensina a ordem ao mercado, guarda preços e a compra no histórico
- * e (se pedir) tira da lista os itens pegos. Devolve o id da compra.
+ * Termina a compra: guarda preços e a compra no histórico. A ordem já foi aprendida
+ * item a item; os itens pegos continuam na lista. Devolve o id da compra.
  */
-export function finalizarCompra(listaId, { tirarPegos = true } = {}) {
+export function finalizarCompra(listaId) {
   const k = onde(listaId); if (!k) return null;
   const l = docs[k].c.listas[listaId];
   const c = l.compra || { id: uuid(), mercadoId: l.mercadoId || null, inicio: Date.now() };
-  const pegos = itensDa(listaId).filter(i => i.pego && (!i.pegoEm || i.pegoEm >= c.inicio - 6 * 3600e3)).sort((a, b) => (a.pegoEm || 0) - (b.pegoEm || 0));
-  if (c.mercadoId) {
-    const p = aprender(perfilProprio(c.mercadoId), pegos.map(i => ({ chave: i.chave, categoria: i.categoria })));
-    put('p', 'perfis', { ...p, id: c.mercadoId });
-  }
+  const pegos = pegosDaCompra(listaId, c);
+  if (l.compra) { aprenderCompraAtual(listaId); apagar('p', 'aprendendo', c.id); }
   const agora = Date.now();
   for (const i of pegos) if (i.preco > 0) {
     put('p', 'precos', { id: uuid(), chave: i.chave, nome: i.nome, preco: i.preco, porKg: !!i.porKg, mercadoId: c.mercadoId || null, data: agora });
@@ -280,7 +322,6 @@ export function finalizarCompra(listaId, { tirarPegos = true } = {}) {
   };
   put('p', 'compras', compra);
   put(k, 'listas', { ...l, compra: null, mercadoId: c.mercadoId || l.mercadoId || null });
-  if (tirarPegos) for (const i of pegos) apagar(k, 'itens', i.id);
   return compra.id;
 }
 
@@ -319,12 +360,14 @@ export function precoPrevisto(it, mercadoId) {
 }
 export function totais(listaId, mercadoId) {
   let previsto = 0, carrinho = 0, semPreco = 0;
+  const c = docs[onde(listaId)]?.c.listas[listaId]?.compra;
+  const naCompra = (it) => !c || (it.pegoEm && it.pegoEm >= c.inicio - 60e3);
   for (const it of itensDa(listaId)) {
     const p = precoPrevisto(it, mercadoId);
     const v = p ? p * (it.porKg ? 1 : (it.qtd || 1)) : 0;
     if (!p) semPreco++;
     previsto += v;
-    if (it.pego) carrinho += it.preco > 0 ? v : 0;
+    if (it.pego && naCompra(it)) carrinho += it.preco > 0 ? v : 0;
   }
   return { previsto: Math.round(previsto * 100) / 100, carrinho: Math.round(carrinho * 100) / 100, semPreco };
 }
