@@ -14,7 +14,7 @@ export default function telaListas(el) {
       </div>
       <div class="listas">${ls.map(cartao).join('') || `<div class="vazio"><img src="icons/logo-marca.png" alt=""><p>Nenhuma lista ainda.</p></div>`}</div>
       <div class="botoes"><button class="btn" id="bNova">${ic('plus')}Nova lista</button></div>
-      <p class="small muted" style="text-align:center;margin-top:14px">Recebeu uma lista no WhatsApp? <button class="link" id="bColar">Colar link</button></p>
+      <p class="small muted" style="text-align:center;margin-top:18px">Recebeu uma lista no WhatsApp? <button class="link" id="bColar">Colar link</button></p>
     </div>${nav('listas')}`;
     ligarSeloSync(el);
     el.querySelectorAll('[data-lista]').forEach(b => b.onclick = () => ir('#/lista/' + b.dataset.lista));
@@ -31,7 +31,7 @@ export default function telaListas(el) {
     const t = D.totais(l.id, l.compra?.mercadoId || l.mercadoId);
     const merc = D.mercado(l.compra?.mercadoId)?.nome;
     return `<button class="lista-card" data-lista="${l.id}">
-      <span class="bolha">${ic(l.compra ? 'cart' : 'list')}</span>
+      <span class="bolha ${l.compra ? 'ativa' : ''}">${ic(l.compra ? 'cart' : 'list')}</span>
       <span class="info"><b>${esc(l.nome)}</b>
         <small>${falta ? `${falta} ${falta === 1 ? 'item' : 'itens'} para pegar` : itens.length ? 'Tudo pego' : 'Vazia'}
         ${l.compartilhada ? ` · <span class="selo">${ic('users')}compartilhada</span>` : ''}

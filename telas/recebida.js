@@ -24,12 +24,12 @@ export default function telaRecebida(el) {
 
   el.innerHTML = `<div class="tela">
     <div class="topo"><div class="logo-topo tit"><img src="icons/logo-marca.png" alt=""><span class="marca">Zupi</span></div></div>
-    <div class="card grad"><small class="muted">Lista compartilhada com você</small><h2 style="margin-top:2px">${esc(rec.nome)}</h2>
+    <div style="margin-bottom:8px"><small class="muted">Lista compartilhada com você</small><h2 style="margin-top:2px">${esc(rec.nome)}</h2>
       <p class="small muted">${rec.itens.length} ${rec.itens.length === 1 ? 'item' : 'itens'}${arquivo ? ' · dá para editar junto, em tempo real' : ''}</p></div>
     <div class="itens">${rec.itens.map(i => {
       const c = CAT[i.categoria || categorizar(i.nome)] || CAT.outros;
       const q = qtdTxt(i.qtd, i.unidade);
-      return `<div class="item ${i.pego ? 'pego' : ''}"><span class="marcador">${ic('check')}</span><span class="nome"><b>${q ? `<span class="q">${esc(q)}</span> ` : ''}${esc(i.nome)}</b><small>${c.emoji} ${esc(c.nome)}</small></span></div>`;
+      return `<div class="item ${i.pego ? 'pego' : ''}"><span class="marcador">${ic('check')}</span><span class="nome"><b>${q ? `<span class="q">${esc(q)}</span> ` : ''}${esc(i.nome)}</b><small>${esc(c.nome)}</small></span></div>`;
     }).join('')}</div>
     <div id="acoes" style="margin-top:16px"></div>
   </div>`;

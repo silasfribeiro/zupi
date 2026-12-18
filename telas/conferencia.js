@@ -67,8 +67,8 @@ export function conferenciaHtml(conf) {
       <div class="${r.economia > 0 ? 'bom' : ''}"><small>Descontos</small><b>${money(r.economia)}</b></div>
       <div class="${r.cobradoAMais > 0 ? 'ruim' : 'bom'}"><small>Cobrado a mais</small><b>${money(r.cobradoAMais)}</b></div>
     </div>
-    ${problemas.length ? `<h3 style="margin:16px 2px 8px">${ic('alert')} ${problemas.length} ${problemas.length === 1 ? 'ponto para olhar' : 'pontos para olhar'}</h3>${problemas.map(linha).join('')}`
-      : `<div class="card grad"><h3>${ic('check')} Tudo certo com a nota</h3><p class="small muted">Os preços batem com as etiquetas e nada foi cobrado duas vezes.</p></div>`}
+    ${problemas.length ? `<div class="secao">${problemas.length} ${problemas.length === 1 ? 'ponto para olhar' : 'pontos para olhar'}</div>${problemas.map(linha).join('')}`
+      : `<div class="ok-tudo">${ic('check')}<div><b>Tudo certo com a nota</b><div class="small muted">Os preços batem com as etiquetas e nada foi cobrado duas vezes.</div></div></div>`}
     ${r.descontos?.length ? `<details><summary>Descontos na nota (${r.descontos.length})</summary>${r.descontos.map(d => `<div class="achado ok">${ic('tag')}<div class="tx small">${esc(d.descricao)}</div><span class="val" style="color:var(--ok)">-${money(d.valor)}</span></div>`).join('')}</details>` : ''}
     ${extras.length ? `<details><summary>Na nota, mas não marcados (${extras.length})</summary>${extras.map(linha).join('')}</details>` : ''}
     ${oks.length ? `<details><summary>Conferidos (${oks.length})</summary>${oks.map(linha).join('')}</details>` : ''}

@@ -31,7 +31,7 @@ export default function telaPrecos(el) {
     const porMercado = {};
     for (const p of h) (porMercado[p.mercadoId || '-'] ||= []).push(p);
     folha(`<h2>${esc(h.at(-1).nome)}</h2>${grafico(h)}
-      ${Object.entries(porMercado).map(([m, ps]) => `<h3 style="margin-top:12px">${ic('store')} ${esc(D.mercado(m)?.nome || 'Sem mercado')}</h3>
+      ${Object.entries(porMercado).map(([m, ps]) => `<div class="secao">${esc(D.mercado(m)?.nome || 'Sem mercado')}</div>
         ${ps.slice().reverse().map(p => `<div class="preco-linha"><span class="tx">${new Date(p.data).toLocaleDateString('pt-BR')}</span><b>${money(p.preco)}${p.porKg ? '/kg' : ''}</b></div>`).join('')}`).join('')}
       <div class="botoes"><button class="btn sec" data-fechar>Fechar</button></div>`);
   }

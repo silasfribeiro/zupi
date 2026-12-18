@@ -3,7 +3,7 @@
 import * as D from '../js/dados.js';
 import * as G from '../js/drive.js';
 import { ic, esc, money, qtdTxt, toast, folha, confirmar, pedirTexto, escolher, carregando, paraValor, vibrar } from '../js/ui.js';
-import { ir, seloSync, ligarSeloSync } from '../js/comum.js';
+import { ir } from '../js/comum.js';
 import { interpretar, resumo } from '../js/voz.js';
 import { maisParecido, chave as chaveDe } from '../js/texto.js';
 import { CATEGORIAS, CAT } from '../js/categorias.js';
@@ -62,20 +62,18 @@ export default function telaLista(el, listaId) {
     const compraOutra = l.compra && l.compra.por && eu && l.compra.por !== eu;
     conteudo.innerHTML = `
       <div class="faixa">
-        <button class="chip ${merc ? 'ativo' : ''}" id="bMercado">${ic('store')}${merc ? esc(merc.nome) : 'Escolher mercado'} ${ic('down')}</button>
-        <span class="chip" style="border:0;background:none;color:var(--suave);padding-left:4px">${ic('route')}${esc(merc ? conf.texto : 'Ordem padrão')}</span>
-        ${seloSync()}
+        <button class="chip" id="bMercado">${ic('store')}${merc ? esc(merc.nome) : 'Escolher mercado'} ${ic('down')}</button>
+        <span class="dica">${ic('route')}${esc(merc ? conf.texto : 'Ordem padrão de supermercado')}</span>
       </div>
       ${l.compra ? `<div class="compra-ativa"><span class="tx"><b>${compraOutra ? `${esc(l.compra.por)} está no mercado` : 'Comprando agora'}</b><small>${merc ? esc(merc.nome) + ' · ' : ''}desde ${new Date(l.compra.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></span>
         <button class="btn peq" id="bFim">Finalizar</button></div>`
         : itens.length ? `<button class="btn full" id="bComecar" style="margin-bottom:12px">${ic('cart')}Começar compra</button>` : ''}
       ${itens.length ? `<div class="totais"><div><small>Previsto${t.semPreco ? ` (${t.semPreco} sem preço)` : ''}</small><b>${money(t.previsto)}</b></div><div><small>No carrinho</small><b>${money(t.carrinho)}</b></div></div>` : ''}
       ${sugestoesHtml()}
-      <div id="pend">${pend.length ? gruposHtml(pend, mId) : itens.length ? `<div class="vazio"><p>Tudo pego! 🎉</p></div>` : vazioHtml()}</div>
-      ${pegos.length ? `<div class="carrinho-tit"><span>No carrinho (${pegos.length})</span><button class="link small" id="bLimpar">Tirar da lista</button></div>
+      <div id="pend">${pend.length ? gruposHtml(pend, mId) : itens.length ? `<div class="vazio"><p><b>Tudo pego</b></p><p class="small">Toque em Finalizar quando passar no caixa.</p></div>` : vazioHtml()}</div>
+      ${pegos.length ? `<div class="secao"><span>No carrinho · ${pegos.length}</span><button class="link small" id="bLimpar">Tirar da lista</button></div>
         <div class="itens">${pegos.map(i => itemHtml(i, mId)).join('')}</div>` : ''}`;
     novos.clear();
-    ligarSeloSync(conteudo);
   }
 
   function vazioHtml() {
@@ -86,7 +84,7 @@ export default function telaLista(el, listaId) {
   function sugestoesHtml() {
     const s = D.sugestoes(listaId, 10);
     if (!s.length) return '';
-    return `<div class="sugestoes">${s.map(x => `<button class="chip" data-sug="${esc(x.nome)}">${ic('plus')}${esc(x.nome)}<small class="muted">${x.dias}d</small></button>`).join('')}</div>`;
+    return `<div class="sugestoes">${s.map(x => `<button class="chip" data-sug="${esc(x.nome)}">${ic('plus')}${esc(x.nome)}</button>`).join('')}</div>`;
   }
 
   function gruposHtml(pend, mId) {
@@ -96,7 +94,7 @@ export default function telaLista(el, listaId) {
         if (aberto) html += '</div>';
         catAtual = it.categoria;
         const c = CAT[catAtual] || CAT.outros;
-        html += `<div class="grupo"><span class="emo">${c.emoji}</span>${esc(c.nome)}</div><div class="itens">`;
+        html += `<div class="grupo">${esc(c.nome)}</div><div class="itens">`;
         aberto = true;
       }
       html += itemHtml(it, mId);
@@ -163,8 +161,8 @@ export default function telaLista(el, listaId) {
     const ms = D.mercados();
     const atual = mercadoAtual();
     const v = await escolher('Em qual mercado?', [
-      ...ms.map(m => ({ valor: m.id, texto: m.nome, sub: confianca(D.perfilProprio(m.id)).texto, icone: '🏪', atual: m.id === atual })),
-      { valor: '__novo', texto: 'Novo mercado', sub: 'O Zupi aprende o caminho de cada mercado separado', icone: '➕' },
+      ...ms.map(m => ({ valor: m.id, texto: m.nome, sub: confianca(D.perfilProprio(m.id)).texto, icone: ic('store'), atual: m.id === atual })),
+      { valor: '__novo', texto: 'Novo mercado', sub: 'O Zupi aprende o caminho de cada mercado separado', icone: ic('plus') },
     ]);
     if (!v) return;
     let id = v;
@@ -191,12 +189,12 @@ export default function telaLista(el, listaId) {
     const t = D.totais(listaId, mercadoAtual());
     const { el: f, fechar } = folha(`<h2>Terminar a compra</h2>
       <p class="muted">${pegos.length} ${pegos.length === 1 ? 'item pego' : 'itens pegos'} · ${money(t.carrinho)} no carrinho${faltam ? ` · ${faltam} não ${faltam === 1 ? 'pego fica' : 'pegos ficam'} na lista` : ''}</p>
-      ${pegos.length >= 3 && mercadoAtual() ? `<p class="small" style="color:var(--ciano)">${ic('route')} O Zupi vai aprender o caminho de ${esc(D.mercado(mercadoAtual())?.nome || 'deste mercado')} com esta compra.</p>` : ''}
-      <label class="small" style="display:flex;gap:10px;align-items:center;margin-top:10px"><input type="checkbox" id="cTirar" checked> Tirar da lista os itens pegos</label>
+      ${pegos.length >= 3 && mercadoAtual() ? `<p class="dica" style="margin-top:8px">${ic('route')} O Zupi vai aprender o caminho de ${esc(D.mercado(mercadoAtual())?.nome || 'deste mercado')} com esta compra.</p>` : ''}
+      <label class="check-linha"><input type="checkbox" id="cTirar" checked> Tirar da lista os itens pegos</label>
       <div class="opcoes" style="margin-top:14px">
-        <button class="opcao" id="bNota"><span class="op-ic">🧾</span><span class="op-tx"><b>Conferir com a nota fiscal</b><small>Tire uma foto do cupom: o Zupi aponta cobranças erradas</small></span></button>
-        <button class="opcao" id="bSem"><span class="op-ic">✅</span><span class="op-tx"><b>Terminar sem conferir</b></span></button>
-        <button class="opcao" id="bCancelar"><span class="op-ic">↩️</span><span class="op-tx"><b>Cancelar a compra</b><small>Não guarda nada no histórico</small></span></button>
+        <button class="opcao" id="bNota"><span class="op-ic">${ic('receipt')}</span><span class="op-tx"><b>Conferir com a nota fiscal</b><small>Tire uma foto do cupom: o Zupi aponta cobranças erradas</small></span></button>
+        <button class="opcao" id="bSem"><span class="op-ic">${ic('check')}</span><span class="op-tx"><b>Terminar sem conferir</b></span></button>
+        <button class="opcao" id="bCancelar"><span class="op-ic">${ic('undo')}</span><span class="op-tx"><b>Cancelar a compra</b><small>Não guarda nada no histórico</small></span></button>
       </div>`);
     const terminar = (nota) => {
       const id = D.finalizarCompra(listaId, { tirarPegos: f.querySelector('#cTirar').checked });
@@ -221,12 +219,12 @@ export default function telaLista(el, listaId) {
       </div>
       <label class="rot">Preço ${it.porKg ? 'por kg' : 'unitário'}</label>
       <div class="linha2"><input class="campo" id="ePreco" inputmode="decimal" placeholder="R$ 0,00" value="${it.preco ? String(it.preco.toFixed(2)).replace('.', ',') : ''}">
-        <button class="btn sec" id="eFoto" style="margin-top:8px;flex:0 0 auto">${ic('camera')}Etiqueta</button></div>
-      <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="eKg" ${it.porKg ? 'checked' : ''}> Preço por kg (vendido a peso)</label>
+        <button class="btn sec" id="eFoto" style="flex:0 0 auto">${ic('camera')}Etiqueta</button></div>
+      <label class="check-linha"><input type="checkbox" id="eKg" ${it.porKg ? 'checked' : ''}> Preço por kg (vendido a peso)</label>
       ${hist.length ? `<p class="small muted" style="margin-top:8px">${ic('trend')} Últimos preços: ${hist.map(h => `${money(h.preco)} <span style="opacity:.7">(${new Date(h.data).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}${h.mercadoId && D.mercado(h.mercadoId) ? ' · ' + esc(D.mercado(h.mercadoId).nome) : ''})</span>`).join(', ')}</p>` : ''}
       <label class="rot">Observação</label><input class="campo" id="eNota" value="${esc(it.nota || '')}" placeholder="Ex.: marca Ypê, o maior">
       <label class="rot">Corredor (o Zupi lembra para as próximas vezes)</label>
-      <div class="cats">${CATEGORIAS.map(c => `<button data-cat="${c.id}" class="${c.id === it.categoria ? 'on' : ''}">${c.emoji} ${esc(c.nome)}</button>`).join('')}</div>
+      <div class="cats">${CATEGORIAS.map(c => `<button data-cat="${c.id}" class="${c.id === it.categoria ? 'on' : ''}">${esc(c.nome)}</button>`).join('')}</div>
       <div class="botoes"><button class="btn sec" id="eApagar">${ic('trash')}Apagar</button><button class="btn" id="eSalvar">Salvar</button></div>`);
     let cat = it.categoria;
     f.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; f.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('on', x === b)); });
@@ -267,14 +265,14 @@ export default function telaLista(el, listaId) {
       const alt = etq?.alternativas?.slice(0, 4) || [];
       const { el: f, fechar } = folha(`<h2>${etq ? 'Preço encontrado' : 'Não achei o preço'}</h2>
         <img class="foto-mini" src="${foto}" alt="">
-        ${etq?.de ? `<p class="small"><span class="selo verde">promoção</span> de ${money(etq.de)} por ${money(etq.preco)}</p>` : ''}
+        ${etq?.de ? `<p class="small"><span class="selo verde">Promoção</span> de ${money(etq.de)} por ${money(etq.preco)}</p>` : ''}
         ${etq?.leve ? `<p class="small"><span class="selo verde">leve ${etq.leve} pague ${etq.pague}</span></p>` : ''}
         ${etq?.atacado ? `<p class="small"><span class="selo">a partir de ${etq.atacado.min} un: ${money(etq.atacado.preco)}</span></p>` : ''}
         ${etq?.clube ? `<p class="small muted">A etiqueta fala de preço de clube/cartão: confira qual vale para você.</p>` : ''}
         <label class="rot">Preço ${etq?.porKg ? 'por kg' : ''}</label>
         <input class="campo" id="pV" inputmode="decimal" value="${etq ? etq.preco.toFixed(2).replace('.', ',') : ''}" placeholder="R$ 0,00">
         ${alt.length ? `<div class="cats">${alt.map(v => `<button data-v="${v}">${money(v)}</button>`).join('')}</div>` : ''}
-        <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="pKg" ${etq?.porKg ? 'checked' : ''}> Preço por kg</label>
+        <label class="check-linha"><input type="checkbox" id="pKg" ${etq?.porKg ? 'checked' : ''}> Preço por kg</label>
         <div class="botoes"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="pOk">Usar este preço</button></div>`,
         { aoFechar: (v) => res(v || null) });
       f.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { f.querySelector('#pV').value = Number(b.dataset.v).toFixed(2).replace('.', ','); });
@@ -293,8 +291,8 @@ export default function telaLista(el, listaId) {
     const itens = D.itensOrdenados(listaId, mercadoAtual());
     const ordem = [...itens.filter(i => i.id === ultimoTocado), ...itens.filter(i => !i.pego && i.id !== ultimoTocado), ...itens.filter(i => i.pego && i.id !== ultimoTocado)];
     const v = await escolher(`${money(r.preco)}${r.porKg ? '/kg' : ''}: de qual item?`, [
-      ...ordem.slice(0, 30).map(i => ({ valor: i.id, texto: i.nome, sub: i.pego ? 'já pego' : (CAT[i.categoria]?.nome || ''), icone: CAT[i.categoria]?.emoji })),
-      { valor: '__novo', texto: 'Outro produto (não está na lista)', icone: '➕' },
+      ...ordem.slice(0, 30).map(i => ({ valor: i.id, texto: i.nome, sub: i.pego ? 'já pego' : (CAT[i.categoria]?.nome || '') })),
+      { valor: '__novo', texto: 'Outro produto (não está na lista)', icone: ic('plus') },
     ]);
     if (!v) return;
     let id = v;
@@ -401,11 +399,11 @@ export default function telaLista(el, listaId) {
   // ---------------------------------------------------------------- Menu
   el.querySelector('#bMenu').onclick = async () => {
     const v = await escolher(l.nome, [
-      { valor: 'whats', texto: 'Compartilhar no WhatsApp', sub: l.compartilhada ? 'Quem abrir o link edita junto com você' : 'Manda a lista completa num link', icone: '💬' },
-      { valor: 'renomear', texto: 'Renomear', icone: '✏️' },
-      { valor: 'desmarcar', texto: 'Desmarcar tudo', icone: '↩️' },
-      { valor: 'limpar', texto: 'Tirar os itens pegos', icone: '🧹' },
-      { valor: 'apagar', texto: l.compartilhada ? 'Sair desta lista' : 'Apagar lista', icone: '🗑️' },
+      { valor: 'whats', texto: 'Compartilhar no WhatsApp', sub: l.compartilhada ? 'Quem abrir o link edita junto com você' : 'Manda a lista completa num link', icone: ic('whats') },
+      { valor: 'renomear', texto: 'Renomear', icone: ic('edit') },
+      { valor: 'desmarcar', texto: 'Desmarcar tudo', icone: ic('undo') },
+      { valor: 'limpar', texto: 'Tirar os itens pegos', icone: ic('check') },
+      { valor: 'apagar', texto: l.compartilhada ? 'Sair desta lista' : 'Apagar lista', icone: ic('trash') },
     ]);
     if (v === 'whats') compartilhar();
     if (v === 'renomear') { const n = await pedirTexto('Nome da lista', { valor: l.nome }); if (n) D.renomearLista(listaId, n); }
@@ -424,13 +422,13 @@ export default function telaLista(el, listaId) {
     const pronto = (arquivo) => {
       l = D.lista(listaId);
       const link = base + codificarLista({ nome: l.nome, itens: D.itensOrdenados(listaId, mercadoAtual()), arquivo });
-      const texto = `🛒 ${l.nome} — lista no Zupi${arquivo ? ' (dá para editar junto)' : ''}:\n${link}`;
+      const texto = `${l.nome} — lista no Zupi${arquivo ? ' (dá para editar junto)' : ''}:\n${link}`;
       const { el: f, fechar } = folha(`<h2>Compartilhar lista</h2>
         <p class="muted small">${arquivo ? 'Quem abrir o link e entrar com a conta Google vê e edita a mesma lista, em tempo real.' : 'O link leva a lista completa. Para editar junto em tempo real, entre com o Google em Ajustes.'}</p>
         <div class="opcoes">
-          <button class="opcao" id="sW"><span class="op-ic">💬</span><span class="op-tx"><b>Enviar no WhatsApp</b></span></button>
-          <button class="opcao" id="sC"><span class="op-ic">🔗</span><span class="op-tx"><b>Copiar link</b></span></button>
-          ${arquivo ? `<button class="opcao" id="sP"><span class="op-ic">🚫</span><span class="op-tx"><b>Parar de compartilhar</b><small>Quem tem o link perde o acesso</small></span></button>` : ''}
+          <button class="opcao" id="sW"><span class="op-ic">${ic('whats')}</span><span class="op-tx"><b>Enviar no WhatsApp</b></span></button>
+          <button class="opcao" id="sC"><span class="op-ic">${ic('link')}</span><span class="op-tx"><b>Copiar link</b></span></button>
+          ${arquivo ? `<button class="opcao" id="sP"><span class="op-ic">${ic('x')}</span><span class="op-tx"><b>Parar de compartilhar</b><small>Quem tem o link perde o acesso</small></span></button>` : ''}
         </div>`);
       f.querySelector('#sW').onclick = () => { fechar(); window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank'); };
       f.querySelector('#sC').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copiado'); } catch (_) { prompt('Copie o link:', link); } fechar(); };
@@ -443,8 +441,8 @@ export default function telaLista(el, listaId) {
     if (l.compartilhada) return pronto(l.doc.slice(2));
     if (!G.googleConfigurado() || !G.conectado()) {
       const v = await escolher('Compartilhar lista', [
-        ...(G.googleConfigurado() ? [{ valor: 'google', texto: 'Editar junto, em tempo real', sub: 'Entre com o Google: a lista fica no seu Drive', icone: '👥' }] : []),
-        { valor: 'copia', texto: 'Mandar uma cópia', sub: 'A pessoa recebe a lista completa, mas cada um edita a sua', icone: '📄' },
+        ...(G.googleConfigurado() ? [{ valor: 'google', texto: 'Editar junto, em tempo real', sub: 'Entre com o Google: a lista fica no seu Drive', icone: ic('users') }] : []),
+        { valor: 'copia', texto: 'Mandar uma cópia', sub: 'A pessoa recebe a lista completa, mas cada um edita a sua', icone: ic('copy') },
       ]);
       if (v === 'google') { G.entrarComGoogle({ acao: 'conectar', volta: location.hash }); return; }
       if (v === 'copia') pronto(null);

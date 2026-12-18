@@ -18,7 +18,7 @@ export default function telaAjustes(el) {
     el.innerHTML = `<div class="tela">
       <div class="topo"><div class="tit"><h1>Ajustes</h1></div></div>
 
-      <div class="card ${G.conectado() ? '' : 'grad'}">
+      <div class="card">
         <h3>${ic(G.conectado() ? 'cloud' : 'cloudOff')} Conta Google</h3>
         ${!G.googleConfigurado() ? `<p class="small muted">O login com Google ainda não foi configurado neste site. As listas ficam salvas só neste celular.</p>`
           : G.conectado() ? `<p class="small">Conectado como <b>${esc(conta.nome || conta.email)}</b>${conta.nome ? `<br><span class="muted">${esc(conta.email)}</span>` : ''}</p>
@@ -30,12 +30,12 @@ export default function telaAjustes(el) {
             <button class="btn full" id="bEntrar">Entrar com Google</button>`}
       </div>
 
-      <button class="lista-card" id="bMercados" style="margin-bottom:12px"><span class="bolha">${ic('store')}</span>
+      <button class="lista-card" id="bMercados" style="margin-bottom:14px;border:0"><span class="bolha">${ic('store')}</span>
         <span class="info"><b>Mercados e caminho aprendido</b><small>${D.mercados().length} ${D.mercados().length === 1 ? 'mercado' : 'mercados'}</small></span>${ic('back', 'gira180')}</button>
 
       <div class="card">
         <h3>${ic('mic')} Voz</h3>
-        <label class="small" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="cFalar" ${D.ajuste('falar') ? 'checked' : ''}> Responder falando ("Adicionado: leite")</label>
+        <label class="check-linha" style="margin-top:6px"><input type="checkbox" id="cFalar" ${D.ajuste('falar') ? 'checked' : ''}> Responder falando ("Adicionado: leite")</label>
         <p class="small muted">Exemplos: "adiciona 2 leites e sabão em pó" · "risca o arroz" · "o café custou 18,90" · "tira o detergente" · "limpa os marcados"</p>
       </div>
 
@@ -91,10 +91,10 @@ export function telaMercados(el) {
     const ms = D.mercados();
     el.innerHTML = `<div class="tela">
       <div class="topo"><a class="bt-ic" href="#/ajustes">${ic('back')}</a><div class="tit"><h2>Mercados</h2><small>O caminho de cada mercado, aprendido nas suas compras</small></div></div>
-      ${ms.map(m => `<button class="lista-card" data-m="${m.id}" style="margin-bottom:10px"><span class="bolha">${ic('store')}</span>
+      ${ms.map(m => `<button class="lista-card" data-m="${m.id}"><span class="bolha">${ic('store')}</span>
         <span class="info"><b>${esc(m.nome)}</b><small>${esc(confianca(D.perfilProprio(m.id)).texto)}</small></span></button>`).join('')
         || `<div class="vazio"><p>Nenhum mercado ainda.</p><p class="small">Escolha o mercado ao começar uma compra numa lista.</p></div>`}
-      <button class="btn sec full" id="bNovo">${ic('plus')}Novo mercado</button>
+      <button class="btn sec full" id="bNovo" style="margin-top:20px">${ic('plus')}Novo mercado</button>
       <div class="card" style="margin-top:14px"><h3>${ic('route')} Como o Zupi aprende</h3>
         <p class="small muted">Durante a compra, ele guarda a ordem em que você marca os itens. Depois de cada compra, ajusta a posição de cada corredor (bebidas, limpeza…) e de cada produto naquele mercado. Produto novo já entra no corredor certo. Se o mercado mudar a arrumação, o Zupi se ajusta nas próximas compras.</p></div>
     </div>`;
@@ -107,13 +107,13 @@ export function telaMercados(el) {
     const p = D.perfilProprio(id);
     const cats = Object.entries(p.cat || {}).sort((a, b) => a[1].pos - b[1].pos);
     const { el: f, fechar } = folha(`<h2>${esc(m.nome)}</h2><p class="small muted">${esc(confianca(p).texto)}</p>
-      ${cats.length ? `<h3 style="margin-top:12px">Caminho dos corredores</h3><div class="trilha">${cats.map(([c, v], i) =>
-        `<div class="passo"><i>${i + 1}</i><span style="width:150px">${CAT[c]?.emoji || '🛒'} ${esc(CAT[c]?.nome || c)}</span><span class="barra-pos"><span style="left:calc(${(v.pos * 100).toFixed(0)}% - 5px)"></span></span></div>`).join('')}</div>`
+      ${cats.length ? `<div class="secao">Caminho dos corredores</div><div class="trilha">${cats.map(([c, v], i) =>
+        `<div class="passo"><i>${i + 1}</i><span>${esc(CAT[c]?.nome || c)}</span></div>`).join('')}</div>`
         : `<p class="small">Ainda sem compras neste mercado. Na primeira compra (com 3 itens ou mais), o Zupi começa a aprender.</p>`}
       <div class="opcoes" style="margin-top:14px">
-        <button class="opcao" id="mRen"><span class="op-ic">✏️</span><span class="op-tx"><b>Renomear</b></span></button>
-        ${cats.length ? `<button class="opcao" id="mZerar"><span class="op-ic">🔄</span><span class="op-tx"><b>Recomeçar o aprendizado</b><small>Para quando o mercado mudou tudo de lugar</small></span></button>` : ''}
-        <button class="opcao" id="mApagar"><span class="op-ic">🗑️</span><span class="op-tx"><b>Apagar mercado</b></span></button>
+        <button class="opcao" id="mRen"><span class="op-ic">${ic('edit')}</span><span class="op-tx"><b>Renomear</b></span></button>
+        ${cats.length ? `<button class="opcao" id="mZerar"><span class="op-ic">${ic('undo')}</span><span class="op-tx"><b>Recomeçar o aprendizado</b><small>Para quando o mercado mudou tudo de lugar</small></span></button>` : ''}
+        <button class="opcao" id="mApagar"><span class="op-ic">${ic('trash')}</span><span class="op-tx"><b>Apagar mercado</b></span></button>
       </div>`);
     f.querySelector('#mRen').onclick = async () => { fechar(); const n = await pedirTexto('Nome do mercado', { valor: m.nome }); if (n) D.renomearMercado(id, n); };
     f.querySelector('#mZerar')?.addEventListener('click', async () => { fechar(); if (await confirmar('Recomeçar o aprendizado?', 'O Zupi esquece o caminho deste mercado e volta a aprender nas próximas compras.', { ok: 'Recomeçar', perigo: true })) D.zerarAprendizado(id); });
