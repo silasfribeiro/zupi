@@ -39,9 +39,23 @@ export function resumir(compras, mesSel, hoje = new Date()) {
   return { gasto, gastoAnt, compras: doMes.length, categorias, mercados, meses, atual };
 }
 
+/** Número que sobe de 0 até o valor (ao abrir o Início). */
+function contar(alvo) {
+  if (!alvo || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const fim = +alvo.dataset.valor, t0 = performance.now(), dur = 700;
+  if (!fim) return;
+  const passo = (t) => {
+    const x = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - x, 3);
+    alvo.textContent = money(fim * e);
+    if (x < 1 && alvo.isConnected) requestAnimationFrame(passo);
+  };
+  requestAnimationFrame(passo);
+}
+
 export default function telaInicio(el) {
   let mesSel = chaveMes(new Date());
   let todasCats = false;
+  let primeira = true;  // anima só ao abrir a tela, não a cada mudança nos dados
 
   function listaPrincipal() {
     const ls = D.listas();
@@ -82,7 +96,7 @@ export default function telaInicio(el) {
     const cats = todasCats ? r.categorias : r.categorias.slice(0, 4);
     const maxCat = r.categorias[0]?.v || 1;
 
-    el.innerHTML = `<div class="tela inicio">
+    el.innerHTML = `<div class="tela inicio ${primeira ? 'anima' : ''}">
       <div class="topo">
         <div class="logo-topo tit"><img src="icons/logo-marca.png" alt=""><span class="marca">${nome ? 'Olá, ' + esc(nome) : 'Zupi'}</span></div>
         ${seloSync()}
@@ -92,7 +106,7 @@ export default function telaInicio(el) {
       ${cs.length ? `
       <section class="painel">
         <div class="painel-cab"><small>${nomeMes}</small>${dif != null ? `<span class="selo ${dif > 0 ? 'vermelho' : 'verde'}">${ic(dif > 0 ? 'up' : 'down')}${pct(Math.abs(dif))} ${r.atual ? 'vs. mesmo período' : 'vs. mês anterior'}</span>` : ''}</div>
-        <div class="grande">${money(r.gasto)}</div>
+        <div class="grande" data-valor="${r.gasto}">${money(r.gasto)}</div>
         <p class="small muted">${r.compras ? `${r.compras} ${r.compras === 1 ? 'compra' : 'compras'} · ${nMerc} ${nMerc === 1 ? 'mercado' : 'mercados'}` : 'Nenhuma compra neste mês'}</p>
         ${grafico(r.meses)}
       </section>
@@ -116,6 +130,7 @@ export default function telaInicio(el) {
     </div>${nav('inicio')}`;
 
     ligarSeloSync(el);
+    if (primeira) { primeira = false; contar(el.querySelector('.grande[data-valor]')); }
     el.querySelector('#bAbrir')?.addEventListener('click', (e) => ir('#/lista/' + e.currentTarget.dataset.lista));
     el.querySelector('#bVoz').onclick = (e) => {
       const id = e.currentTarget.dataset.lista || D.criarLista('Mercado');

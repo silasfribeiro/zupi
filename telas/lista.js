@@ -18,6 +18,7 @@ export default function telaLista(el, listaId) {
   let l = D.lista(listaId);
   if (!l) { el.innerHTML = `<div class="tela"><div class="vazio"><p>Lista não encontrada.</p><a class="btn" href="#/listas">Voltar</a></div></div>`; return {}; }
   const novos = new Set();
+  let recemPego = null;
   let ultimoTocado = null;
 
   el.innerHTML = `<div class="tela com-barra">
@@ -74,6 +75,7 @@ export default function telaLista(el, listaId) {
       ${pegos.length ? `<div class="secao"><span>Itens pegos · ${pegos.length}</span></div>
         <div class="itens">${pegos.map(i => itemHtml(i, mId)).join('')}</div>` : ''}`;
     novos.clear();
+    recemPego = null;
   }
 
   function vazioHtml() {
@@ -120,7 +122,7 @@ export default function telaLista(el, listaId) {
     const preco = it.preco > 0
       ? `<span class="preco">${money(it.porKg ? it.preco : it.preco * (it.unidade === 'kg' ? 1 : it.qtd || 1))}${(it.qtd > 1 && !it.porKg) || it.porKg ? `<small>${money(it.preco)}${it.porKg ? '/kg' : ' un'}</small>` : ''}</span>`
       : prev ? `<span class="preco previsto">~${money(prev * (it.porKg ? 1 : it.qtd || 1))}</span>` : '';
-    return `<div class="item ${it.pego ? 'pego' : ''} ${novos.has(it.id) ? 'novo' : ''}" data-id="${it.id}">
+    return `<div class="item ${it.pego ? 'pego' : ''} ${novos.has(it.id) ? 'novo' : ''} ${recemPego === it.id ? 'recem' : ''}" data-id="${it.id}">
       <span class="marcador">${ic('check')}</span>
       <span class="nome"><b>${q ? `<span class="q">${esc(q)}</span> ` : ''}${esc(it.nome)}</b>${sub ? `<small>${sub}</small>` : ''}</span>
       ${preco}
@@ -153,6 +155,7 @@ export default function telaLista(el, listaId) {
       if (!m) toast('Em qual mercado você está? Assim o Zupi aprende o caminho.', { acao: 'Escolher', aoAgir: escolherMercado });
     }
     ultimoTocado = id;
+    recemPego = it.pego ? null : id;
     D.marcar(id, !it.pego);
     if (!it.pego) perguntarPreco(id);
   }

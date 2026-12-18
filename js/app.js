@@ -27,8 +27,23 @@ const ROTAS = [
   [/^#\/l\/([\w-]+)\/([\w-]+)$/, () => telaRecebida],
 ];
 
+// Nível da tela: abas (0) e telas de dentro (1). Define o sentido da transição.
+const nivel = (h) => (/^#\/(lista|compra|l)\//.test(h) || h === '#/mercados' ? 1 : 0);
+const semMovimento = matchMedia('(prefers-reduced-motion: reduce)');
+let hashAnterior = null;
+
 function rota() {
   const h = location.hash || '#/';
+  const antes = hashAnterior;
+  hashAnterior = h;
+  if (antes === null || semMovimento.matches) { trocarTela(h); return; }
+  const dir = nivel(h) > nivel(antes) ? 'frente' : nivel(h) < nivel(antes) ? 'volta' : 'aba';
+  document.documentElement.dataset.dir = dir;
+  if (document.startViewTransition) document.startViewTransition(() => trocarTela(h));
+  else { trocarTela(h); app.querySelector('.tela')?.classList.add('entra-' + dir); }
+}
+
+function trocarTela(h) {
   atual?.sair?.();
   atual = null;
   G.listaAberta(null);
@@ -64,10 +79,20 @@ async function iniciar() {
   if (!D.listas().length && !/^#\/l\//.test(location.hash)) D.criarLista('Mercado');
   window.addEventListener('hashchange', rota);
   rota();
+  fecharAbertura();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
+/** Some com a abertura quando o logo terminar de ser desenhado (e o app estiver pronto). */
+function fecharAbertura() {
+  const ab = document.getElementById('abertura');
+  if (!ab) return;
+  const falta = Math.max(0, (semMovimento.matches ? 300 : 1650) - performance.now());
+  setTimeout(() => { ab.classList.add('saindo'); setTimeout(() => ab.remove(), 450); }, falta);
+}
+
 iniciar().catch((e) => {
+  fecharAbertura();
   console.error(e);
   app.innerHTML = `<div class="tela"><div class="card"><h2>Não consegui abrir o Zupi</h2><p class="muted">${esc(e.message)}</p><button class="btn" onclick="location.reload()">Tentar de novo</button></div></div>`;
 });

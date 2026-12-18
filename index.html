@@ -19,7 +19,21 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app"><div class="carregando"><img src="icons/logo-marca.png" alt="Zupi"></div></div>
+<div id="abertura" aria-hidden="true">
+  <div class="ab-logo">
+    <svg viewBox="0 0 256 190">
+      <defs><linearGradient id="abGrad" gradientUnits="userSpaceOnUse" x1="20" y1="180" x2="250" y2="10">
+        <stop offset="0" stop-color="#672BFA"/><stop offset=".55" stop-color="#315BFA"/><stop offset="1" stop-color="#35C8F2"/></linearGradient></defs>
+      <path class="ab-alca" pathLength="1" d="M8 9H44C56 9 61 17 65 27"/>
+      <path class="ab-z" pathLength="1" d="M66 36H240L72 136H225"/>
+      <circle class="ab-roda r1" cx="108" cy="176" r="14"/>
+      <circle class="ab-roda r2" cx="188" cy="176" r="14"/>
+    </svg>
+    <img src="icons/logo-marca.png" alt="">
+  </div>
+  <div class="ab-nome">Zupi</div>
+</div>
+<div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="config.js"></script>
 <script type="module" src="js/app.js"></script>

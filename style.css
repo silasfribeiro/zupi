@@ -240,7 +240,6 @@ details[open] summary::after { transform: rotate(-90deg); }
 .carregando img { width: 72px; }
 .oculto { display: none !important; }
 .gira180 { transform: rotate(180deg); color: var(--fraco); }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* Início */
 .hero { display: flex; align-items: center; gap: 12px; background: var(--sup); border-radius: 20px; padding: 18px 14px 18px 20px; margin-bottom: 14px; }
@@ -284,3 +283,88 @@ details[open] summary::after { transform: rotate(-90deg); }
 .bolha-p .ic { width: 20px; height: 20px; }
 .bolha-p.num { color: #A98BFF; font-weight: 700; font-size: 15px; }
 .painel .selo .ic { width: 14px; height: 14px; }
+
+/* ---------------------------------------------------------------- Movimento
+   Curto e com propósito: mostra de onde a tela veio, confirma o toque, dá vida aos números.
+   Tudo some com "reduzir movimento" (regra no fim do arquivo). */
+:root { --suave-saida: cubic-bezier(.2,.8,.2,1); }
+
+/* Abertura: o logo é desenhado (alça, Z, rodas) e vira a imagem final */
+#abertura { position: fixed; inset: 0; z-index: 100; background: var(--fundo); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; transition: opacity .4s ease, transform .4s ease; }
+#abertura.saindo { opacity: 0; transform: scale(1.04); pointer-events: none; }
+.ab-logo { position: relative; width: 132px; aspect-ratio: 256 / 190; }
+.ab-logo svg, .ab-logo img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ab-logo path { fill: none; stroke: url(#abGrad); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.ab-alca { stroke-width: 17; animation: desenha .28s cubic-bezier(.5,0,.3,1) .1s forwards; }
+.ab-z { stroke-width: 30; animation: desenha .75s cubic-bezier(.5,0,.25,1) .34s forwards; }
+.ab-roda { fill: url(#abGrad); transform-box: fill-box; transform-origin: center; transform: scale(0); animation: roda .32s cubic-bezier(.3,1.6,.5,1) forwards; }
+.ab-roda.r1 { animation-delay: 1s; } .ab-roda.r2 { animation-delay: 1.1s; }
+.ab-logo img { opacity: 0; animation: aparece .3s ease 1.28s forwards; }
+.ab-logo svg { animation: some .3s ease 1.32s forwards; }
+.ab-nome { font: 700 26px 'Sora', sans-serif; letter-spacing: -.02em; opacity: 0; transform: translateY(8px); animation: sobe .45s var(--suave-saida) 1.05s forwards; }
+@keyframes desenha { to { stroke-dashoffset: 0; } }
+@keyframes roda { to { transform: scale(1); } }
+@keyframes aparece { to { opacity: 1; } }
+@keyframes some { to { opacity: 0; } }
+@keyframes sobe { to { opacity: 1; transform: none; } }
+
+/* Troca de página (View Transitions; sem suporte, a tela nova só entra) */
+.nav { view-transition-name: nav; }
+.barra-cmd { view-transition-name: barra-cmd; }
+::view-transition-group(root) { animation-duration: .3s; }
+[data-dir="frente"]::view-transition-old(root) { animation: .3s var(--suave-saida) both vt-sai-esq; }
+[data-dir="frente"]::view-transition-new(root) { animation: .3s var(--suave-saida) both vt-entra-dir; }
+[data-dir="volta"]::view-transition-old(root) { animation: .3s var(--suave-saida) both vt-sai-dir; }
+[data-dir="volta"]::view-transition-new(root) { animation: .3s var(--suave-saida) both vt-entra-esq; }
+[data-dir="aba"]::view-transition-old(root) { animation: .14s ease both vt-some; }
+[data-dir="aba"]::view-transition-new(root) { animation: .26s var(--suave-saida) .04s both vt-sobe; }
+@keyframes vt-entra-dir { from { transform: translateX(28%); opacity: 0; } }
+@keyframes vt-sai-esq { to { transform: translateX(-12%); opacity: 0; } }
+@keyframes vt-entra-esq { from { transform: translateX(-12%); opacity: 0; } }
+@keyframes vt-sai-dir { to { transform: translateX(28%); opacity: 0; } }
+@keyframes vt-some { to { opacity: 0; } }
+@keyframes vt-sobe { from { transform: translateY(10px); opacity: 0; } }
+.tela.entra-frente { animation: vt-entra-dir .3s var(--suave-saida); }
+.tela.entra-volta { animation: vt-entra-esq .3s var(--suave-saida); }
+.tela.entra-aba { animation: vt-sobe .26s var(--suave-saida); }
+
+/* Início: blocos entram em cascata, barras crescem */
+.anima > * { animation: vt-sobe .5s var(--suave-saida) both; }
+.anima > :nth-child(2) { animation-delay: .05s; }
+.anima > :nth-child(3) { animation-delay: .11s; }
+.anima > :nth-child(4) { animation-delay: .17s; }
+.anima > :nth-child(5) { animation-delay: .23s; }
+.anima > :nth-child(n+6) { animation-delay: .29s; }
+.anima .barras .trilho i { transform-origin: bottom; animation: cresce-y .7s var(--suave-saida) both; }
+.anima .barras .col:nth-child(2) i { animation-delay: .05s; }
+.anima .barras .col:nth-child(3) i { animation-delay: .1s; }
+.anima .barras .col:nth-child(4) i { animation-delay: .15s; }
+.anima .barras .col:nth-child(5) i { animation-delay: .2s; }
+.anima .barras .col:nth-child(6) i { animation-delay: .25s; }
+.anima .bl-trilho i { transform-origin: left; animation: cresce-x .8s var(--suave-saida) .25s both; }
+@keyframes cresce-y { from { transform: scaleY(0); } }
+@keyframes cresce-x { from { transform: scaleX(0); } }
+.barras .col.on small { transition: color .2s; }
+
+/* Toque: botões afundam de leve */
+.btn, .mic, .chip, .hero, .lista-card, .bt-ic, .opcao, .cats button { transition: transform .14s ease, background-color .15s, opacity .15s; }
+.btn:active, .chip:active, .cats button:active { transform: scale(.97); }
+.mic:active { transform: scale(.93); }
+.lista-card:active, .opcao:active { transform: scale(.99); }
+.nav a .ic { transition: transform .2s var(--suave-saida), color .2s; }
+.nav a.on .ic { transform: translateY(-1px) scale(1.06); }
+
+/* Lista: item novo desliza, item marcado "estala" */
+.item.novo { animation: item-entra .35s var(--suave-saida); }
+@keyframes item-entra { from { opacity: 0; transform: translateY(-8px); } }
+.item.recem { animation: item-desce .4s var(--suave-saida); }
+.item.recem .marcador { animation: estala .38s cubic-bezier(.3,1.6,.5,1); }
+.item.recem .marcador .ic { animation: risca .3s ease .08s both; }
+@keyframes item-desce { from { opacity: 0; transform: translateY(-14px); background: var(--destaque-suave); } }
+@keyframes estala { 0% { transform: scale(.6); } 60% { transform: scale(1.18); } 100% { transform: none; } }
+@keyframes risca { from { opacity: 0; transform: scale(.4); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; }
+  .ab-logo svg { display: none; } .ab-logo img, .ab-nome { opacity: 1; transform: none; }
+}
