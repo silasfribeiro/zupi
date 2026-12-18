@@ -1,0 +1,406 @@
+// Dados do Zupi no aparelho (IndexedDB). Não existe servidor: o Drive de cada pessoa guarda
+// uma cópia (ver drive.js).
+//
+// "Documentos" (formato de sync.js):
+//   'p'          → pessoal: listas não compartilhadas e seus itens, mercados, ordem aprendida,
+//                  histórico de compras e de preços, categorias corrigidas, listas vinculadas.
+//   'f:<arquivo>' → uma lista compartilhada (arquivo próprio no Drive de quem compartilhou):
+//                  coleções listas (só ela) e itens.
+import { merge, temNovidade, docVazio, VERSAO } from './sync.js';
+import { chave as chaveDe, capitalizar } from './texto.js';
+import { categorizar } from './categorias.js';
+import { aprender, perfilVazio, perfilGeral, ordenar } from './ordem.js';
+
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Math.random().toString(36).slice(2) + Date.now().toString(36));
+const copia = (o) => (o == null ? o : JSON.parse(JSON.stringify(o)));
+
+let docs = {};                // chave → doc
+let meta = {};                // chave → { sujo, versao }
+let autor = null;
+const ouvintes = new Set();
+
+export function definirAutor(nome) { autor = nome || null; }
+export function aoMudar(fn) { ouvintes.add(fn); return () => ouvintes.delete(fn); }
+function avisar(info) { for (const fn of ouvintes) try { fn(info); } catch (e) { console.error(e); } }
+
+// ---------------------------------------------------------------- IndexedDB
+let _idb;
+function idb() {
+  if (_idb) return _idb;
+  _idb = new Promise((res, rej) => {
+    const r = indexedDB.open('zupi', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return _idb;
+}
+export async function kvGet(k) {
+  const d = await idb();
+  return new Promise((res, rej) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+export async function kvSet(k, v) {
+  const d = await idb();
+  return new Promise((res, rej) => { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+}
+async function kvDel(k) {
+  const d = await idb();
+  return new Promise((res) => { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); tx.oncomplete = () => res(); tx.onerror = () => res(); });
+}
+
+const timers = {};
+function persistir(k) {
+  clearTimeout(timers[k]);
+  timers[k] = setTimeout(() => {
+    kvSet('doc:' + k, docs[k]).catch(console.error);
+    kvSet('meta:' + k, meta[k] || {}).catch(console.error);
+  }, 150);
+}
+
+export async function carregar() {
+  const chaves = (await kvGet('docs')) || ['p'];
+  for (const k of chaves) {
+    docs[k] = (await kvGet('doc:' + k)) || docVazio();
+    meta[k] = (await kvGet('meta:' + k)) || {};
+  }
+  if (!docs.p) { docs.p = docVazio(); meta.p = {}; }
+}
+async function salvarIndice() { await kvSet('docs', Object.keys(docs)); }
+
+// ---------------------------------------------------------------- Escrita básica
+function put(k, col, rec, { remoto = false } = {}) {
+  const d = docs[k];
+  rec._m = Math.max(Date.now(), (d.c[col]?.[rec.id]?._m || 0) + 1);
+  (d.c[col] ||= {})[rec.id] = rec;
+  sujar(k, remoto);
+}
+function apagar(k, col, id) {
+  const d = docs[k];
+  if (d.c[col]) delete d.c[col][id];
+  d.del[id] = Date.now();
+  sujar(k);
+}
+function sujar(k, remoto = false) {
+  if (!remoto) (meta[k] ||= {}).sujo = true;
+  persistir(k);
+  avisar({ doc: k, remoto });
+}
+const col = (k, c) => Object.values(docs[k]?.c?.[c] || {});
+
+// ---------------------------------------------------------------- Para o drive.js
+export const chavesDeDocs = () => Object.keys(docs);
+export const exportarDoc = (k) => copia(docs[k]);
+export const metaDoc = (k) => (meta[k] ||= {});
+export function salvarMeta(k, m) { meta[k] = { ...(meta[k] || {}), ...m }; persistir(k); }
+
+/** Junta o que veio do Drive com o que está no aparelho. Devolve o resultado (para enviar se tiver novidade). */
+export function juntarRemoto(k, remoto) {
+  if (!docs[k]) { docs[k] = docVazio(); meta[k] = {}; salvarIndice(); }
+  const local = docs[k];
+  const junto = merge(local, remoto);
+  if (temNovidade(junto, local)) { docs[k] = junto; persistir(k); avisar({ doc: k, remoto: true }); }
+  return { junto, precisaEnviar: temNovidade(junto, remoto) };
+}
+export const versaoDadosSuportada = VERSAO;
+
+// ---------------------------------------------------------------- Listas
+function onde(listaId) {
+  for (const k of Object.keys(docs)) if (docs[k].c.listas?.[listaId]) return k;
+  return null;
+}
+
+export function listas() {
+  const out = [];
+  for (const k of Object.keys(docs)) {
+    for (const l of col(k, 'listas')) out.push({ ...l, doc: k, compartilhada: k !== 'p' });
+  }
+  return out.sort((a, b) => (a.ordem ?? a.criado ?? 0) - (b.ordem ?? b.criado ?? 0));
+}
+export function lista(id) { const k = onde(id); return k ? { ...docs[k].c.listas[id], doc: k, compartilhada: k !== 'p' } : null; }
+
+export function criarLista(nome) {
+  const l = { id: uuid(), nome: capitalizar(nome) || 'Lista de compras', criado: Date.now(), por: autor };
+  put('p', 'listas', l);
+  return l.id;
+}
+export function renomearLista(id, nome) { const k = onde(id); if (!k) return; put(k, 'listas', { ...docs[k].c.listas[id], nome: capitalizar(nome) }); }
+
+/** Apaga a lista deste aparelho. Lista compartilhada: só deixa de ver (o arquivo continua no Drive). */
+export async function apagarLista(id) {
+  const k = onde(id);
+  if (!k) return;
+  if (k === 'p') {
+    for (const it of itensDa(id)) apagar('p', 'itens', it.id);
+    apagar('p', 'listas', id);
+  } else {
+    const arquivo = k.slice(2);
+    const v = docs.p.c.vinculos?.[arquivo];
+    if (v) apagar('p', 'vinculos', arquivo);
+    delete docs[k]; delete meta[k];
+    await kvDel('doc:' + k); await kvDel('meta:' + k); await salvarIndice();
+    avisar({ doc: k });
+  }
+}
+
+export function itensDa(listaId) {
+  const k = onde(listaId);
+  return k ? col(k, 'itens').filter(i => i.listaId === listaId) : [];
+}
+
+// ---------------------------------------------------------------- Itens
+const categoriasUsuario = () => Object.fromEntries(col('p', 'categorias').map(c => [c.id, c.categoria]));
+
+export function categoriaDe(nome) { return categorizar(nome, categoriasUsuario()); }
+
+/** Adiciona itens; se o produto já está na lista, soma a quantidade (ou volta a ficar pendente). */
+export function adicionarItens(listaId, novos) {
+  const k = onde(listaId);
+  if (!k) return [];
+  const atuais = itensDa(listaId);
+  const feitos = [];
+  for (const n of novos) {
+    const ch = chaveDe(n.nome);
+    if (!ch) continue;
+    const ja = atuais.find(i => i.chave === ch);
+    if (ja) {
+      const mesmaUn = (ja.unidade || null) === (n.unidade || null);
+      const rec = ja.pego
+        ? { ...ja, pego: false, pegoEm: null, qtd: n.qtd || 1, unidade: n.unidade || ja.unidade || null }
+        : { ...ja, qtd: mesmaUn ? Math.round(((ja.qtd || 1) + (n.qtd || 1)) * 1000) / 1000 : (n.qtd || 1), unidade: n.unidade || ja.unidade || null };
+      if (n.preco) rec.preco = n.preco;
+      put(k, 'itens', rec); feitos.push(rec);
+    } else {
+      const rec = {
+        id: uuid(), listaId, nome: capitalizar(n.nome), chave: ch, qtd: n.qtd || 1, unidade: n.unidade || null,
+        categoria: categoriaDe(n.nome), preco: n.preco || null, porKg: !!n.porKg, pego: false, pegoEm: null,
+        criado: Date.now(), por: autor,
+      };
+      put(k, 'itens', rec); feitos.push(rec); atuais.push(rec);
+    }
+  }
+  return feitos;
+}
+
+function acharItem(id) {
+  for (const k of Object.keys(docs)) { const it = docs[k].c.itens?.[id]; if (it) return [k, it]; }
+  return [null, null];
+}
+export function item(id) { return acharItem(id)[1]; }
+
+export function atualizarItem(id, patch) {
+  const [k, it] = acharItem(id);
+  if (!it) return;
+  const rec = { ...it, ...patch };
+  if (patch.nome != null) { rec.nome = capitalizar(patch.nome); rec.chave = chaveDe(patch.nome); }
+  if (patch.categoria && patch.categoria !== it.categoria) {
+    // Aprende a categoria escolhida para este produto (vale para as próximas vezes).
+    put('p', 'categorias', { id: rec.chave, categoria: patch.categoria });
+  }
+  put(k, 'itens', rec);
+}
+
+export function removerItem(id) { const [k] = acharItem(id); if (k) apagar(k, 'itens', id); }
+
+/** Marca/desmarca como pego. Durante uma compra, guarda o momento (é o que ensina a ordem). */
+export function marcar(id, pego = true, extra = {}) {
+  const [k, it] = acharItem(id);
+  if (!it) return;
+  put(k, 'itens', { ...it, ...extra, pego, pegoEm: pego ? Date.now() : null, pegoPor: pego ? autor : null });
+}
+
+export function limparPegos(listaId) { for (const it of itensDa(listaId)) if (it.pego) removerItem(it.id); }
+export function desmarcarTudo(listaId) { for (const it of itensDa(listaId)) if (it.pego) marcar(it.id, false); }
+
+// ---------------------------------------------------------------- Mercados e ordem
+export const mercados = () => col('p', 'mercados').sort((a, b) => (b.usado || 0) - (a.usado || 0));
+export const mercado = (id) => docs.p.c.mercados?.[id] || null;
+export function criarMercado(nome) {
+  const m = { id: uuid(), nome: capitalizar(nome), criado: Date.now(), usado: Date.now() };
+  put('p', 'mercados', m);
+  return m.id;
+}
+export function renomearMercado(id, nome) { const m = mercado(id); if (m) put('p', 'mercados', { ...m, nome: capitalizar(nome) }); }
+export function apagarMercado(id) { apagar('p', 'mercados', id); if (docs.p.c.perfis?.[id]) apagar('p', 'perfis', id); }
+
+export function perfil(mercadoId) {
+  const p = mercadoId ? docs.p.c.perfis?.[mercadoId] : null;
+  if (p && p.compras > 0) return p;
+  // Mercado novo (ou nenhum escolhido): usa o que aprendeu em todos os mercados.
+  return perfilGeral(col('p', 'perfis'));
+}
+export const perfilProprio = (mercadoId) => docs.p.c.perfis?.[mercadoId] || { ...perfilVazio(), id: mercadoId };
+export function zerarAprendizado(mercadoId) { if (docs.p.c.perfis?.[mercadoId]) apagar('p', 'perfis', mercadoId); }
+
+/** Itens da lista na ordem do caminho do mercado. */
+export function itensOrdenados(listaId, mercadoId) {
+  return ordenar(itensDa(listaId), perfil(mercadoId));
+}
+
+// ---------------------------------------------------------------- Compra (modo mercado)
+export function comecarCompra(listaId, mercadoId) {
+  const k = onde(listaId); if (!k) return;
+  const l = docs[k].c.listas[listaId];
+  put(k, 'listas', { ...l, compra: { id: uuid(), mercadoId, inicio: Date.now(), por: autor } });
+  const m = mercado(mercadoId); if (m) put('p', 'mercados', { ...m, usado: Date.now() });
+}
+export function trocarMercadoDaCompra(listaId, mercadoId) {
+  const k = onde(listaId); if (!k) return;
+  const l = docs[k].c.listas[listaId];
+  if (l.compra) put(k, 'listas', { ...l, compra: { ...l.compra, mercadoId } });
+  else put(k, 'listas', { ...l, mercadoId });
+}
+export function cancelarCompra(listaId) {
+  const k = onde(listaId); if (!k) return;
+  const l = docs[k].c.listas[listaId];
+  put(k, 'listas', { ...l, compra: null });
+}
+
+/**
+ * Termina a compra: ensina a ordem ao mercado, guarda preços e a compra no histórico
+ * e (se pedir) tira da lista os itens pegos. Devolve o id da compra.
+ */
+export function finalizarCompra(listaId, { tirarPegos = true } = {}) {
+  const k = onde(listaId); if (!k) return null;
+  const l = docs[k].c.listas[listaId];
+  const c = l.compra || { id: uuid(), mercadoId: l.mercadoId || null, inicio: Date.now() };
+  const pegos = itensDa(listaId).filter(i => i.pego && (!i.pegoEm || i.pegoEm >= c.inicio - 6 * 3600e3)).sort((a, b) => (a.pegoEm || 0) - (b.pegoEm || 0));
+  if (c.mercadoId) {
+    const p = aprender(perfilProprio(c.mercadoId), pegos.map(i => ({ chave: i.chave, categoria: i.categoria })));
+    put('p', 'perfis', { ...p, id: c.mercadoId });
+  }
+  const agora = Date.now();
+  for (const i of pegos) if (i.preco > 0) {
+    put('p', 'precos', { id: uuid(), chave: i.chave, nome: i.nome, preco: i.preco, porKg: !!i.porKg, mercadoId: c.mercadoId || null, data: agora });
+  }
+  const total = Math.round(pegos.reduce((s, i) => s + (i.preco || 0) * (i.porKg ? 1 : (i.qtd || 1)), 0) * 100) / 100;
+  const compra = {
+    id: c.id, listaId, listaNome: l.nome, mercadoId: c.mercadoId || null, inicio: c.inicio, fim: agora, total,
+    itens: pegos.map(i => ({ id: i.id, nome: i.nome, chave: i.chave, qtd: i.qtd || 1, unidade: i.unidade, preco: i.preco || null, porKg: !!i.porKg, categoria: i.categoria, pegoEm: i.pegoEm })),
+    conferencia: null,
+  };
+  put('p', 'compras', compra);
+  put(k, 'listas', { ...l, compra: null, mercadoId: c.mercadoId || l.mercadoId || null });
+  if (tirarPegos) for (const i of pegos) apagar(k, 'itens', i.id);
+  return compra.id;
+}
+
+export const compras = () => col('p', 'compras').sort((a, b) => b.fim - a.fim);
+export const compra = (id) => docs.p.c.compras?.[id] || null;
+export function salvarConferencia(compraId, conferencia) {
+  const c = compra(compraId); if (!c) return;
+  put('p', 'compras', { ...c, conferencia });
+}
+export function apagarCompra(id) { apagar('p', 'compras', id); }
+
+// ---------------------------------------------------------------- Preços
+export function historicoPrecos(chave) {
+  return col('p', 'precos').filter(p => p.chave === chave).sort((a, b) => a.data - b.data);
+}
+export function ultimoPreco(chave, mercadoId = null) {
+  const h = historicoPrecos(chave);
+  const doMercado = mercadoId ? h.filter(p => p.mercadoId === mercadoId) : [];
+  return (doMercado.at(-1) || h.at(-1)) || null;
+}
+/** Produtos com preço registrado, com o último preço e a variação. */
+export function produtosComPreco() {
+  const porChave = {};
+  for (const p of col('p', 'precos')) (porChave[p.chave] ||= []).push(p);
+  return Object.entries(porChave).map(([chave, ps]) => {
+    ps.sort((a, b) => a.data - b.data);
+    const ult = ps.at(-1), ant = ps.length > 1 ? ps.at(-2) : null;
+    return { chave, nome: ult.nome, ultimo: ult, anterior: ant, min: Math.min(...ps.map(x => x.preco)), max: Math.max(...ps.map(x => x.preco)), n: ps.length };
+  }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+
+/** Preço previsto do item: o da etiqueta, ou o último pago (no mesmo mercado, se tiver). */
+export function precoPrevisto(it, mercadoId) {
+  if (it.preco > 0) return it.preco;
+  return ultimoPreco(it.chave, mercadoId)?.preco || null;
+}
+export function totais(listaId, mercadoId) {
+  let previsto = 0, carrinho = 0, semPreco = 0;
+  for (const it of itensDa(listaId)) {
+    const p = precoPrevisto(it, mercadoId);
+    const v = p ? p * (it.porKg ? 1 : (it.qtd || 1)) : 0;
+    if (!p) semPreco++;
+    previsto += v;
+    if (it.pego) carrinho += it.preco > 0 ? v : 0;
+  }
+  return { previsto: Math.round(previsto * 100) / 100, carrinho: Math.round(carrinho * 100) / 100, semPreco };
+}
+
+/** Sugestões: produtos comprados antes que não estão na lista, do mais "atrasado" para o menos. */
+export function sugestoes(listaId, limite = 8) {
+  const naLista = new Set(itensDa(listaId).filter(i => !i.pego).map(i => i.chave));
+  const datas = {};
+  for (const c of compras()) for (const i of c.itens) (datas[i.chave] ||= { nome: i.nome, datas: [] }).datas.push(c.fim);
+  const agora = Date.now();
+  return Object.entries(datas)
+    .filter(([ch]) => !naLista.has(ch))
+    .map(([ch, v]) => {
+      const ds = v.datas.sort((a, b) => a - b);
+      const intervalo = ds.length > 1 ? (ds.at(-1) - ds[0]) / (ds.length - 1) : 14 * 86400e3;
+      return { chave: ch, nome: v.nome, dias: Math.round((agora - ds.at(-1)) / 86400e3), atraso: (agora - ds.at(-1)) / intervalo, vezes: ds.length };
+    })
+    .filter(s => s.vezes >= 2 || s.dias >= 7)
+    .sort((a, b) => b.atraso - a.atraso)
+    .slice(0, limite);
+}
+
+// ---------------------------------------------------------------- Listas compartilhadas (arquivos no Drive)
+export const vinculos = () => col('p', 'vinculos');
+
+/** Leva uma lista pessoal para um documento próprio (que vira arquivo no Drive). */
+export async function moverParaArquivo(listaId, arquivo) {
+  const k = 'f:' + arquivo;
+  const l = docs.p.c.listas[listaId];
+  const doc = docVazio();
+  doc.c.listas = { [listaId]: { ...l, arquivo } };
+  doc.c.itens = {};
+  for (const it of itensDa(listaId)) doc.c.itens[it.id] = it;
+  docs[k] = doc; meta[k] = { sujo: true };
+  for (const it of Object.values(doc.c.itens)) apagar('p', 'itens', it.id);
+  apagar('p', 'listas', listaId);
+  put('p', 'vinculos', { id: arquivo, listaId, nome: l.nome, dono: true });
+  await salvarIndice(); persistir(k);
+  avisar({ doc: k });
+  return doc;
+}
+
+/** Liga este aparelho a uma lista compartilhada (documento baixado do Drive). */
+export async function vincular(arquivo, remoto, versao) {
+  const k = 'f:' + arquivo;
+  docs[k] = merge(docs[k] || docVazio(), remoto);
+  meta[k] = { ...(meta[k] || {}), versao, sujo: false };
+  const l = Object.values(docs[k].c.listas || {})[0];
+  if (!docs.p.c.vinculos?.[arquivo]) put('p', 'vinculos', { id: arquivo, listaId: l?.id || null, nome: l?.nome || 'Lista', dono: false });
+  await salvarIndice(); persistir(k);
+  avisar({ doc: k, remoto: true });
+  return l?.id || null;
+}
+
+/** Copia uma lista recebida por link (sem Drive) para uma lista nova deste aparelho. */
+export function importarLista({ nome, itens }) {
+  const id = criarLista(nome);
+  adicionarItens(id, itens.filter(i => !i.pego).map(i => ({ nome: i.nome, qtd: i.qtd, unidade: i.unidade })));
+  return id;
+}
+
+// ---------------------------------------------------------------- Ajustes deste aparelho
+let ajustes = {};
+export async function carregarAjustes() { ajustes = (await kvGet('ajustes')) || {}; return ajustes; }
+export const ajuste = (k, padrao = null) => (k in ajustes ? ajustes[k] : padrao);
+export function definirAjuste(k, v) { ajustes[k] = v; kvSet('ajustes', ajustes); }
+
+/** Cópia completa (para baixar como arquivo). */
+export function exportarTudo() { return { app: 'zupi', v: VERSAO, em: new Date().toISOString(), docs: copia(docs) }; }
+export async function importarTudo(pacote) {
+  if (pacote?.app !== 'zupi' || !pacote.docs) throw new Error('Esse arquivo não é um backup do Zupi.');
+  for (const [k, d] of Object.entries(pacote.docs)) {
+    docs[k] = merge(docs[k] || docVazio(), d);
+    meta[k] = { ...(meta[k] || {}), sujo: true };
+    persistir(k);
+  }
+  await salvarIndice();
+  avisar({ doc: '*' });
+}

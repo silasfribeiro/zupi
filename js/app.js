@@ -1,0 +1,71 @@
+// Zupi: início do app, rotas e barra de navegação.
+import * as D from './dados.js';
+import * as G from './drive.js';
+import { esc, toast } from './ui.js';
+import { seloSync, ligarSeloSync } from './comum.js';
+import telaListas from '../telas/listas.js';
+import telaLista from '../telas/lista.js';
+import telaHistorico, { telaCompra } from '../telas/historico.js';
+import telaPrecos from '../telas/precos.js';
+import telaAjustes, { telaMercados } from '../telas/ajustes.js';
+import telaRecebida from '../telas/recebida.js';
+
+const app = document.getElementById('app');
+let atual = null;  // { atualizar?, sair? }
+
+
+const ROTAS = [
+  [/^#?\/?$/, () => telaListas],
+  [/^#\/lista\/([\w-]+)$/, () => telaLista],
+  [/^#\/historico$/, () => telaHistorico],
+  [/^#\/compra\/([\w-]+)$/, () => telaCompra],
+  [/^#\/precos$/, () => telaPrecos],
+  [/^#\/ajustes$/, () => telaAjustes],
+  [/^#\/mercados$/, () => telaMercados],
+  [/^#\/l\/([\w-]+)\/([\w-]+)$/, () => telaRecebida],
+];
+
+function rota() {
+  const h = location.hash || '#/';
+  atual?.sair?.();
+  atual = null;
+  G.listaAberta(null);
+  for (const [re, tela] of ROTAS) {
+    const m = h.match(re);
+    if (m) { atual = tela()(app, ...m.slice(1)) || {}; window.scrollTo(0, 0); return; }
+  }
+  location.hash = '#/';
+}
+
+// Mudanças nos dados (deste celular ou de quem compartilha a lista): atualiza a tela aberta.
+let rafAtualizar = 0;
+D.aoMudar(() => {
+  cancelAnimationFrame(rafAtualizar);
+  rafAtualizar = requestAnimationFrame(() => atual?.atualizar?.());
+});
+G.aoMudarStatus(() => {
+  document.querySelectorAll('.sync').forEach(el => { const t = document.createElement('div'); t.innerHTML = seloSync(); el.replaceWith(t.firstElementChild || ''); });
+  ligarSeloSync(document);
+});
+
+async function iniciar() {
+  await D.carregar();
+  await D.carregarAjustes();
+  const retorno = await G.tratarRetornoDoGoogle();
+  await G.iniciar();
+  if (retorno?.ok && retorno.acao === 'conectar') {
+    try { await G.conectar(); toast('Pronto! Suas listas estão salvas no seu Google Drive.'); }
+    catch (e) { toast(e.message); }
+  }
+  if (retorno?.erro) toast('O Google não autorizou. Tente de novo.');
+  // Primeira vez: já começa com uma lista
+  if (!D.listas().length && !/^#\/l\//.test(location.hash)) D.criarLista('Mercado');
+  window.addEventListener('hashchange', rota);
+  rota();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+iniciar().catch((e) => {
+  console.error(e);
+  app.innerHTML = `<div class="tela"><div class="card"><h2>Não consegui abrir o Zupi</h2><p class="muted">${esc(e.message)}</p><button class="btn" onclick="location.reload()">Tentar de novo</button></div></div>`;
+});

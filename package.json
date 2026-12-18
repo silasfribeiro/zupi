@@ -1,0 +1,9 @@
+{
+  "name": "zupi",
+  "private": true,
+  "type": "module",
+  "description": "Zupi: lista de compras por voz que aprende o caminho do seu mercado",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}
