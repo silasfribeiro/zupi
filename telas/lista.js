@@ -16,13 +16,13 @@ import { conferirNota } from './conferencia.js';
 
 export default function telaLista(el, listaId) {
   let l = D.lista(listaId);
-  if (!l) { el.innerHTML = `<div class="tela"><div class="vazio"><p>Lista não encontrada.</p><a class="btn" href="#/">Voltar</a></div></div>`; return {}; }
+  if (!l) { el.innerHTML = `<div class="tela"><div class="vazio"><p>Lista não encontrada.</p><a class="btn" href="#/listas">Voltar</a></div></div>`; return {}; }
   const novos = new Set();
   let ultimoTocado = null;
 
   el.innerHTML = `<div class="tela com-barra">
     <div class="topo">
-      <a class="bt-ic" href="#/" aria-label="Voltar">${ic('back')}</a>
+      <a class="bt-ic" href="#/listas" aria-label="Voltar">${ic('back')}</a>
       <div class="tit" id="tit"></div>
       <button class="bt-ic" id="bMenu" aria-label="Mais opções">${ic('more')}</button>
     </div>
@@ -46,7 +46,7 @@ export default function telaLista(el, listaId) {
   // ---------------------------------------------------------------- Desenho
   function desenhar() {
     l = D.lista(listaId);
-    if (!l) { ir('#/'); return; }
+    if (!l) { ir('#/listas'); return; }
     if (l.compartilhada) G.listaAberta(l.doc.slice(2));
     const mId = mercadoAtual();
     const merc = D.mercado(mId);
@@ -421,6 +421,8 @@ export default function telaLista(el, listaId) {
     } catch (e) { toast(e.message); }
     finally { ouvindo = false; bMic.classList.remove('ouvindo'); ouvido.classList.remove('on'); }
   };
+  // Veio do microfone do Início: já começa a ouvir.
+  if (sessionStorage.getItem('zupi-voz')) { sessionStorage.removeItem('zupi-voz'); setTimeout(() => bMic.click(), 250); }
 
   // ---------------------------------------------------------------- Menu
   el.querySelector('#bMenu').onclick = async () => {
@@ -439,7 +441,7 @@ export default function telaLista(el, listaId) {
       const ok = await confirmar(l.compartilhada ? 'Sair desta lista?' : 'Apagar a lista?',
         l.compartilhada ? 'Ela some deste celular. Quem compartilhou continua com ela.' : 'Os itens serão apagados. O histórico de compras continua.',
         { ok: l.compartilhada ? 'Sair' : 'Apagar', perigo: true });
-      if (ok) { await D.apagarLista(listaId); ir('#/'); }
+      if (ok) { await D.apagarLista(listaId); ir('#/listas'); }
     }
   };
 

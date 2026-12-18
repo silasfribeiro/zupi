@@ -241,3 +241,46 @@ details[open] summary::after { transform: rotate(-90deg); }
 .oculto { display: none !important; }
 .gira180 { transform: rotate(180deg); color: var(--fraco); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Início */
+.hero { display: flex; align-items: center; gap: 12px; background: var(--sup); border-radius: 20px; padding: 18px 14px 18px 20px; margin-bottom: 14px; }
+.hero.ativa { background: var(--destaque-suave); }
+.hero-tx { flex: 1; min-width: 0; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.hero-tx small { color: var(--suave); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.hero.ativa .hero-tx small { color: #A98BFF; }
+.hero-tx b { font-family: 'Sora', sans-serif; font-size: 20px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-tx span { color: var(--suave); font-size: 14px; }
+.hero .mic { width: 60px; height: 60px; border-radius: 18px; }
+.painel { background: var(--sup); border-radius: 20px; padding: 18px 20px; margin-bottom: 14px; }
+.painel-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; margin-bottom: 4px; }
+.painel-cab small { color: var(--suave); font-size: 13.5px; font-weight: 500; }
+.painel-cab h3 { margin: 0; font-size: 16px; }
+.painel-cab .link { font-size: 14px; }
+.grande { font-family: 'Sora', sans-serif; font-size: 34px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; margin-top: 2px; }
+.grande.fraco { color: var(--fraco); }
+.barras { display: flex; gap: 10px; height: 150px; margin-top: 18px; }
+.barras .col { flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.barras .trilho { flex: 1; display: flex; align-items: flex-end; border-radius: 8px; }
+.barras .trilho i { display: block; width: 100%; border-radius: 8px; background: #2C2C48; min-height: 0; transition: height .25s ease; }
+.barras .col.on .trilho i { background: var(--destaque); }
+.barras .col small { text-align: center; font-size: 12px; color: var(--fraco); font-weight: 500; }
+.barras .col.on small { color: var(--texto); }
+.barras.fantasma .trilho i { background: var(--sup2); }
+.barra-linha { padding: 12px 0; border-bottom: 1px solid var(--linha); }
+.barra-linha:last-child { border-bottom: 0; padding-bottom: 2px; }
+.bl-tx { display: flex; justify-content: space-between; gap: 10px; font-size: 15.5px; }
+.bl-tx b { font-weight: 500; }
+.bl-tx span { font-weight: 600; }
+.bl-trilho { height: 6px; border-radius: 9px; background: var(--sup2); margin: 9px 0 6px; overflow: hidden; }
+.bl-trilho i { display: block; height: 100%; border-radius: 9px; background: var(--destaque); }
+.barra-linha small { color: var(--suave); font-size: 12.5px; }
+.linha-val { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--linha); }
+.linha-val:last-child { border-bottom: 0; padding-bottom: 2px; }
+.linha-val .tx { flex: 1; min-width: 0; }
+.linha-val .tx b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.linha-val .tx small { color: var(--suave); font-size: 13px; display: block; }
+.linha-val .val { font-weight: 600; white-space: nowrap; }
+.bolha-p { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--sup2); color: var(--suave); flex: none; }
+.bolha-p .ic { width: 20px; height: 20px; }
+.bolha-p.num { color: #A98BFF; font-weight: 700; font-size: 15px; }
+.painel .selo .ic { width: 14px; height: 14px; }

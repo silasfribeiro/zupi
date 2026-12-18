@@ -6,7 +6,7 @@ export const ir = (hash) => { if (location.hash === hash) window.dispatchEvent(n
 
 /** Barra de navegação de baixo (telas principais). */
 export function nav(ativa) {
-  const itens = [['listas', '#/', 'list', 'Listas'], ['historico', '#/historico', 'clock', 'Compras'], ['precos', '#/precos', 'tag', 'Preços'], ['ajustes', '#/ajustes', 'gear', 'Ajustes']];
+  const itens = [['inicio', '#/', 'home', 'Início'], ['listas', '#/listas', 'list', 'Listas'], ['historico', '#/historico', 'clock', 'Compras'], ['precos', '#/precos', 'tag', 'Preços'], ['ajustes', '#/ajustes', 'gear', 'Ajustes']];
   return `<nav class="nav"><div class="dentro">${itens.map(([id, href, icone, txt]) =>
     `<a href="${href}" class="${ativa === id ? 'on' : ''}">${ic(icone)}${txt}</a>`).join('')}</div></nav>`;
 }

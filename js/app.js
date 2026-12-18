@@ -3,6 +3,7 @@ import * as D from './dados.js';
 import * as G from './drive.js';
 import { esc, toast } from './ui.js';
 import { seloSync, ligarSeloSync } from './comum.js';
+import telaInicio from '../telas/inicio.js';
 import telaListas from '../telas/listas.js';
 import telaLista from '../telas/lista.js';
 import telaHistorico, { telaCompra } from '../telas/historico.js';
@@ -15,7 +16,8 @@ let atual = null;  // { atualizar?, sair? }
 
 
 const ROTAS = [
-  [/^#?\/?$/, () => telaListas],
+  [/^#?\/?$/, () => telaInicio],
+  [/^#\/listas$/, () => telaListas],
   [/^#\/lista\/([\w-]+)$/, () => telaLista],
   [/^#\/historico$/, () => telaHistorico],
   [/^#\/compra\/([\w-]+)$/, () => telaCompra],
