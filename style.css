@@ -290,18 +290,24 @@ details[open] summary::after { transform: rotate(-90deg); }
 :root { --suave-saida: cubic-bezier(.2,.8,.2,1); }
 
 /* Abertura: o logo é desenhado (alça, Z, rodas) e vira a imagem final */
-#abertura { position: fixed; inset: 0; z-index: 100; background: var(--fundo); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; transition: opacity .4s ease, transform .4s ease; }
+#abertura { position: fixed; inset: 0; z-index: 100; background: var(--fundo); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; transition: opacity .5s ease, transform .5s ease; }
 #abertura.saindo { opacity: 0; transform: scale(1.04); pointer-events: none; }
 .ab-logo { position: relative; width: 132px; aspect-ratio: 256 / 190; }
 .ab-logo svg, .ab-logo img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ab-logo path { fill: none; stroke: url(#abGrad); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
-.ab-alca { stroke-width: 17; animation: desenha .28s cubic-bezier(.5,0,.3,1) .1s forwards; }
-.ab-z { stroke-width: 30; animation: desenha .75s cubic-bezier(.5,0,.25,1) .34s forwards; }
-.ab-roda { fill: url(#abGrad); transform-box: fill-box; transform-origin: center; transform: scale(0); animation: roda .32s cubic-bezier(.3,1.6,.5,1) forwards; }
-.ab-roda.r1 { animation-delay: 1s; } .ab-roda.r2 { animation-delay: 1.1s; }
-.ab-logo img { opacity: 0; animation: aparece .3s ease 1.28s forwards; }
-.ab-logo svg { animation: some .3s ease 1.32s forwards; }
-.ab-nome { font: 700 26px 'Sora', sans-serif; letter-spacing: -.02em; opacity: 0; transform: translateY(8px); animation: sobe .45s var(--suave-saida) 1.05s forwards; }
+.ab-alca { stroke-width: 17; }
+.ab-z { stroke-width: 30; }
+.ab-roda { fill: url(#abGrad); transform-box: fill-box; transform-origin: center; transform: scale(0); }
+.ab-logo img { opacity: 0; }
+.ab-nome { font: 700 26px 'Sora', sans-serif; letter-spacing: -.02em; opacity: 0; transform: translateY(8px); }
+/* Só começa quando a tela já está aparecendo (classe "vai", posta em index.html) */
+#abertura.vai .ab-alca { animation: desenha .5s cubic-bezier(.45,0,.3,1) .2s forwards; }
+#abertura.vai .ab-z { animation: desenha 1.15s cubic-bezier(.45,0,.25,1) .65s forwards; }
+#abertura.vai .ab-roda { animation: roda .45s cubic-bezier(.3,1.6,.5,1) forwards; }
+#abertura.vai .ab-roda.r1 { animation-delay: 1.7s; } #abertura.vai .ab-roda.r2 { animation-delay: 1.88s; }
+#abertura.vai .ab-nome { animation: sobe .6s var(--suave-saida) 1.85s forwards; }
+#abertura.vai .ab-logo img { animation: aparece .45s ease 2.3s forwards; }
+#abertura.vai .ab-logo svg { animation: some .45s ease 2.35s forwards; }
 @keyframes desenha { to { stroke-dashoffset: 0; } }
 @keyframes roda { to { transform: scale(1); } }
 @keyframes aparece { to { opacity: 1; } }

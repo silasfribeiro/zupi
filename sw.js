@@ -1,6 +1,6 @@
 // Service worker: o Zupi abre sem internet e pode ser instalado na tela de início.
 // Busca sempre a versão mais nova; sem conexão, usa a cópia guardada.
-const CACHE = 'zupi-v7';
+const CACHE = 'zupi-v8';
 const ARQUIVOS = ['./', 'index.html', 'style.css', 'config.js', 'manifest.webmanifest',
   'js/app.js', 'js/comum.js', 'js/ui.js', 'js/dados.js', 'js/drive.js', 'js/sync.js', 'js/texto.js', 'js/voz.js',
   'js/categorias.js', 'js/ordem.js', 'js/etiqueta.js', 'js/nota.js', 'js/camera.js', 'js/microfone.js',

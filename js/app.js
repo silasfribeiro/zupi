@@ -87,8 +87,15 @@ async function iniciar() {
 function fecharAbertura() {
   const ab = document.getElementById('abertura');
   if (!ab) return;
-  const falta = Math.max(0, (semMovimento.matches ? 300 : 1650) - performance.now());
-  setTimeout(() => { ab.classList.add('saindo'); setTimeout(() => ab.remove(), 450); }, falta);
+  const fechar = () => { if (!ab.isConnected || ab.classList.contains('saindo')) return; ab.classList.add('saindo'); setTimeout(() => ab.remove(), 550); };
+  ab.addEventListener('click', fechar);  // tocar pula a abertura
+  if (semMovimento.matches) { setTimeout(fechar, 400); return; }
+  // Desenho termina em ~2,8 s depois que começou; deixa o logo pronto um instante e sai.
+  const esperar = () => {
+    if (window.__abInicio == null) { requestAnimationFrame(esperar); return; }
+    setTimeout(fechar, Math.max(0, window.__abInicio + 3100 - performance.now()));
+  };
+  esperar();
 }
 
 iniciar().catch((e) => {

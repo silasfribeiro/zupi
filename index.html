@@ -33,6 +33,13 @@
   </div>
   <div class="ab-nome">Zupi</div>
 </div>
+<script>
+  // A abertura começa a ser desenhada só quando a tela já apareceu (no Android o app demora a abrir).
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.getElementById('abertura').classList.add('vai');
+    window.__abInicio = performance.now();
+  }));
+</script>
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="config.js"></script>
