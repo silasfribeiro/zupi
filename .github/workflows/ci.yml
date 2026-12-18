@@ -16,4 +16,4 @@ jobs:
       - name: Sintaxe de todos os arquivos
         run: for f in js/*.js telas/*.js sw.js config.js; do node --check "$f"; done
       - name: Testes (voz, ordem aprendida, etiqueta, nota, sincronização)
-        run: node --test tests/
+        run: node --test tests/*.test.js
