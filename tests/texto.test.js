@@ -24,6 +24,8 @@ test('singular de produtos', () => {
   assert.equal(singular('arroz'), 'arroz');
   assert.equal(singular('molho de tomates'), 'molho de tomates');
   assert.equal(singular('nozes'), 'noz');
+  assert.equal(singular('pão francês'), 'pão francês');
+  assert.equal(singular('pães franceses'), 'pão frances');
 });
 
 test('chave junta variações', () => {

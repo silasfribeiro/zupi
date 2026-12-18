@@ -73,6 +73,7 @@ export function singularPalavra(p) {
   const w = String(p);
   const base = w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (base.length <= 3 || INVARIAVEIS.has(base) || !base.endsWith('s')) return w;
+  if (/[áéíóúâêô]s$/i.test(w)) return w; // francês, inglês, gás: já são singular
   const troca = (n, por) => w.slice(0, w.length - n) + por;
   if (/(o|a)es$/.test(base) && /[õã]es$/i.test(w)) return troca(3, 'ão');
   if (/aos$/.test(base) && /ãos$/i.test(w)) return troca(1, '');
