@@ -76,7 +76,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .card h3 { display: flex; align-items: center; gap: 8px; }
 
 /* Botões */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: 14px; font-weight: 700; background: var(--grad); color: #fff; box-shadow: 0 8px 24px rgba(77,64,250,.35); }
+.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: 14px; font-weight: 700; background: var(--grad); color: #fff; box-shadow: 0 8px 24px rgba(77,64,250,.35); }
 .btn:active { transform: scale(.98); filter: brightness(1.08); }
 .btn.sec { background: var(--sup2); box-shadow: none; border: 1px solid var(--linha); }
 .btn.perigo { background: var(--erro); box-shadow: none; }
