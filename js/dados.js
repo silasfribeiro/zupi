@@ -10,7 +10,7 @@ import { merge, temNovidade, docVazio, VERSAO } from './sync.js';
 import { chave as chaveDe, capitalizar } from './texto.js';
 import { categorizar } from './categorias.js';
 import { itemDaCompra, totalDe, comItens, porItem, paraCorrigir, juntar, CORRIGIR } from './compras.js';
-import { somarQtd, ehPeso, emKg, precoDoPacote, precoPorKg, vendidoAPeso, desfazerPacotes, valorPrevisto as preverValor } from './peso.js';
+import { somarQtd, ehPeso, emKg, precoDoPacote, precoPorKg, vendidoAPeso, desfazerPacotes, variacao, valorPrevisto as preverValor } from './peso.js';
 import { lugarDe } from './lugar.js';
 import { aprender, perfilVazio, perfilGeral, ordenar } from './ordem.js';
 
@@ -218,6 +218,9 @@ export function atualizarItem(id, patch) {
 }
 
 export function removerItem(id) { const [k] = acharItem(id); if (k) apagar(k, 'itens', id); }
+
+/** Põe de volta um item como ele estava (desfazer). */
+export function restaurarItem(it) { const k = onde(it.listaId); if (k) put(k, 'itens', { ...it }); }
 
 /** Marca/desmarca como pego. Durante uma compra, guarda o momento (é o que ensina a ordem). */
 export function marcar(id, pego = true, extra = {}) {
@@ -475,6 +478,19 @@ export function ultimoPreco(chave, mercadoId = null) {
   const doMercado = mercadoId ? h.filter(p => p.mercadoId === mercadoId) : [];
   return (doMercado.at(-1) || h.at(-1)) || null;
 }
+/**
+ * Quantos % o preço deste item pego mudou desde a compra anterior (0: igual, sem preço ou sem compra antes).
+ * Se ele é de uma compra já terminada, o preço dela está no histórico e não conta como o anterior.
+ */
+export function variacaoPreco(it, mercadoId = null) {
+  if (!it.pego || !(it.preco > 0) || (it.unidade === 'ml' && !it.pacotes)) return 0;
+  const dela = compras().find(c => c.listaId === it.listaId && ehDaCompra(it, c));
+  const proprios = new Set(dela ? precosDaCompra(dela).map(p => p.id) : []);
+  const ate = dela ? dela.fim : it.pegoEm || Infinity, m = dela ? dela.mercadoId : mercadoId;
+  const h = historicoPrecos(it.chave).filter(p => p.data < ate && !proprios.has(p.id));
+  return variacao(precoParaHistorico(it), (m && h.filter(p => p.mercadoId === m).at(-1)) || h.at(-1));
+}
+
 /** Produtos com preço registrado, com o último preço e a variação. */
 export function produtosComPreco() {
   const porChave = {};
@@ -488,19 +504,29 @@ export function produtosComPreco() {
 
 /** Valor previsto do item: o da etiqueta, ou pelo último preço pago (no mesmo mercado, se tiver). */
 export const valorPrevisto = (it, mercadoId) => preverValor(it, it.preco > 0 ? null : ultimoPreco(it.chave, mercadoId));
+/** Previsto: o que falta pegar e o que já está nesta compra. O comprado em outra semana fica de fora. */
 export function totais(listaId, mercadoId) {
   let previsto = 0, carrinho = 0, semPreco = 0;
   const c = docs[onde(listaId)]?.c.listas[listaId]?.compra;
   for (const it of itensDa(listaId)) {
     const v = valorPrevisto(it, mercadoId) || 0;
-    if (!v) semPreco++;
-    previsto += v;
+    if (!it.pego || (c && naCompra(it, c))) { if (!v) semPreco++; previsto += v; }
     if (it.pego && (!c || naCompra(it, c))) carrinho += it.preco > 0 ? v : 0;
   }
   return { previsto: Math.round(previsto * 100) / 100, carrinho: Math.round(carrinho * 100) / 100, semPreco };
 }
 
-/** Sugestões: produtos comprados antes que não estão na lista, do mais "atrasado" para o menos. */
+/** Já está no carrinho desta compra? Item pego em outra semana continua na lista, mas não conta. */
+export function noCarrinho(it) {
+  const c = docs[onde(it.listaId)]?.c.listas[it.listaId]?.compra;
+  return !!(c && it.pego && naCompra(it, c));
+}
+
+const DIA = 86400e3;
+/**
+ * Sugestões: produtos comprados antes que não estão na lista, do mais "atrasado" para o menos.
+ * Só entra o que já passou da metade do intervalo de costume (comprado hoje não é sugerido hoje).
+ */
 export function sugestoes(listaId, limite = 8) {
   const naLista = new Set(itensDa(listaId).filter(i => !i.pego).map(i => i.chave));
   const datas = {};
@@ -510,10 +536,10 @@ export function sugestoes(listaId, limite = 8) {
     .filter(([ch]) => !naLista.has(ch))
     .map(([ch, v]) => {
       const ds = v.datas.sort((a, b) => a - b);
-      const intervalo = ds.length > 1 ? (ds.at(-1) - ds[0]) / (ds.length - 1) : 14 * 86400e3;
-      return { chave: ch, nome: v.nome, dias: Math.round((agora - ds.at(-1)) / 86400e3), atraso: (agora - ds.at(-1)) / intervalo, vezes: ds.length };
+      const intervalo = ds.length > 1 ? (ds.at(-1) - ds[0]) / (ds.length - 1) : 14 * DIA;
+      return { chave: ch, nome: v.nome, dias: Math.round((agora - ds.at(-1)) / DIA), atraso: (agora - ds.at(-1)) / Math.max(intervalo, 4 * DIA), vezes: ds.length };
     })
-    .filter(s => s.vezes >= 2 || s.dias >= 7)
+    .filter(s => s.atraso >= 0.5)
     .sort((a, b) => b.atraso - a.atraso)
     .slice(0, limite);
 }

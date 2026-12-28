@@ -138,3 +138,25 @@ export function desfazerPacotes(it) {
   return kg ? { pacotes: null, pacote: false, preco: kg, porKg: true }
     : { pacotes: null, pacote: false, porKg: false, preco: it.preco > 0 ? r2(it.preco / (it.qtd || 1)) : it.preco };
 }
+
+/** Quanto o + e o − mudam na quantidade: 100 g, meio quilo ou uma unidade. */
+export function mudarQtd(it, sinal) {
+  const passo = { g: 100, ml: 100, kg: 0.5, L: 0.5 }[it.unidade] || 1;
+  const q = Number(it.qtd) || 1;
+  // Peso quebrado (385 g) vai para o próximo número redondo.
+  const n = sinal > 0 ? Math.floor(r3(q / passo) + 1) * passo : Math.ceil(r3(q / passo) - 1) * passo;
+  return n > 0 ? r3(n) : null; // null: não dá para diminuir mais
+}
+
+/**
+ * Quantos % o preço mudou de [antes] para [agora], ou 0. Compara o preço de cada um ou de cada quilo,
+ * nunca o total. Os dois no formato do histórico: { preco, porKg, kg? }. Um a peso e o outro não: 0.
+ */
+export function variacao(agora, antes) {
+  if (!(agora?.preco > 0) || !(antes?.preco > 0)) return 0;
+  const doKg = (p) => (p.porKg ? p.preco : p.kg > 0 ? p.preco / p.kg : null);
+  const a = doKg(agora), b = doKg(antes);
+  if ((a == null) !== (b == null)) return 0;
+  const [x, y] = a == null ? [agora.preco, antes.preco] : [a, b];
+  return Math.abs(x - y) < 0.01 ? 0 : Math.round((x / y - 1) * 100) || 0;
+}

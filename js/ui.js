@@ -3,6 +3,7 @@ const P = {
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/>',
   camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   more: '<circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
@@ -131,3 +132,10 @@ export function carregando(texto) {
 }
 
 export const vibrar = (ms = 12) => { try { navigator.vibrate?.(ms); } catch (_) {} };
+
+// Teclado aberto onde a tela não encolhe sozinha (iPhone): a barra e as folhas sobem junto.
+const vv = globalThis.visualViewport;
+vv?.addEventListener('resize', () => {
+  const coberto = vv.scale > 1.01 ? 0 : Math.round(innerHeight - vv.height);
+  document.documentElement.style.setProperty('--teclado', (coberto > 80 ? coberto : 0) + 'px');
+});
