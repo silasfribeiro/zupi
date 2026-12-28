@@ -66,7 +66,7 @@ export function paraNumero(s) {
 }
 
 const CONECTORES = new Set(['de', 'do', 'da', 'dos', 'das', 'em', 'com', 'sem', 'para', 'pra', 'p', 'tipo', 'sabor']);
-const INVARIAVEIS = new Set(['lapis', 'onibus', 'pires', 'virus', 'atlas', 'gas', 'mais', 'menos', 'chips', 'tenis', 'oculos', 'pires', 'cuscuz', 'ananas', 'arroz', 'gras']);
+const INVARIAVEIS = new Set(['lapis', 'onibus', 'pires', 'virus', 'atlas', 'gas', 'mais', 'menos', 'chips', 'tenis', 'oculos', 'pires', 'cuscuz', 'ananas', 'arroz', 'gras', 'minas']);
 
 /** Singular de uma palavra (com ou sem acento): pães → pão, limões → limão, papéis → papel, ovos → ovo. */
 export function singularPalavra(p) {
@@ -119,6 +119,12 @@ function levenshtein(a, b) {
     prev = cur;
   }
   return prev[n];
+}
+
+/** Quanto dois textos se parecem letra a letra (0 a 1). */
+export function parecidas(a, b) {
+  const x = normalizar(a), y = normalizar(b), n = Math.max(x.length, y.length);
+  return n ? 1 - levenshtein(x, y) / n : 0;
 }
 
 /** Quanto [falado] parece com [nome] (0 a 1). Usado em "risca o arroz" para achar o item certo. */

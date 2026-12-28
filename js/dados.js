@@ -9,6 +9,8 @@
 import { merge, temNovidade, docVazio, VERSAO } from './sync.js';
 import { chave as chaveDe, capitalizar } from './texto.js';
 import { categorizar } from './categorias.js';
+import { somarQtd, ehPeso, emKg, valorDe, precoDoPacote, precoPorKg, vendidoAPeso, desfazerPacotes, valorPrevisto as preverValor } from './peso.js';
+import { lugarDe } from './lugar.js';
 import { aprender, perfilVazio, perfilGeral, ordenar } from './ordem.js';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'x' + Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -163,16 +165,15 @@ export function adicionarItens(listaId, novos) {
     if (!ch) continue;
     const ja = atuais.find(i => i.chave === ch);
     if (ja) {
-      const mesmaUn = (ja.unidade || null) === (n.unidade || null);
       const rec = ja.pego
-        ? { ...ja, pego: false, pegoEm: null, qtd: n.qtd || 1, unidade: n.unidade || ja.unidade || null }
-        : { ...ja, qtd: mesmaUn ? Math.round(((ja.qtd || 1) + (n.qtd || 1)) * 1000) / 1000 : (n.qtd || 1), unidade: n.unidade || ja.unidade || null };
-      if (n.preco) rec.preco = n.preco;
-      put(k, 'itens', rec); feitos.push(rec);
+        ? { ...ja, ...desfazerPacotes(ja), pego: false, pegoEm: null, qtd: n.qtd || 1, unidade: n.unidade || (ehPeso(ja.unidade) ? null : ja.unidade) || null }
+        : { ...ja, ...desfazerPacotes(ja), ...somarQtd(ja, n) };
+      if (n.preco) { rec.preco = n.preco; rec.porKg = !!n.porKg; rec.pacote = ehPeso(rec.unidade) && !rec.porKg; }
+      put(k, 'itens', rec); feitos.push(rec); atuais[atuais.indexOf(ja)] = rec;
     } else {
       const rec = {
         id: uuid(), listaId, nome: capitalizar(n.nome), chave: ch, qtd: n.qtd || 1, unidade: n.unidade || null,
-        categoria: categoriaDe(n.nome), preco: n.preco || null, porKg: !!n.porKg, pego: false, pegoEm: null,
+        categoria: categoriaDe(n.nome), preco: n.preco || null, porKg: !!n.porKg, pacote: !!n.preco && !n.porKg && ehPeso(n.unidade), pego: false, pegoEm: null,
         criado: Date.now(), por: autor,
       };
       put(k, 'itens', rec); feitos.push(rec); atuais.push(rec);
@@ -192,6 +193,14 @@ export function atualizarItem(id, patch) {
   if (!it) return;
   const rec = { ...it, ...patch };
   if (patch.nome != null) { rec.nome = capitalizar(patch.nome); rec.chave = chaveDe(patch.nome); }
+  // Preço digitado para um item com peso é o do pedaço inteiro (a não ser que seja por kg).
+  if (patch.pacotes) { put(k, 'itens', rec); return; }
+  if (it.pacotes) {
+    const mudouPreco = rec.preco !== it.preco || !!rec.porKg !== !!it.porKg;
+    if (mudouPreco) rec.pacotes = null;
+    else if (rec.qtd !== it.qtd || (rec.unidade || null) !== (it.unidade || null)) { put(k, 'itens', { ...rec, ...desfazerPacotes(it) }); return; }
+  }
+  if (rec.preco !== it.preco || !!rec.porKg !== !!it.porKg || ehPeso(rec.unidade) !== ehPeso(it.unidade)) rec.pacote = !!rec.preco && !rec.porKg && ehPeso(rec.unidade);
   if (patch.categoria && patch.categoria !== it.categoria) {
     // Aprende a categoria escolhida para este produto (vale para as próximas vezes).
     put('p', 'categorias', { id: rec.chave, categoria: patch.categoria });
@@ -213,6 +222,20 @@ export function limparPegos(listaId) { for (const it of itensDa(listaId)) if (it
 export function desmarcarTudo(listaId) { for (const it of itensDa(listaId)) if (it.pego) marcar(it.id, false); }
 
 // ---------------------------------------------------------------- Mercados e ordem
+/** Nomes que a pessoa já usou (listas e compras): ajudam a separar itens falados sem pausa. */
+export function produtosConhecidos() {
+  const nomes = new Set();
+  for (const k of Object.keys(docs)) for (const i of col(k, 'itens')) nomes.add(i.nome);
+  for (const c of col('p', 'compras')) for (const i of c.itens) nomes.add(i.nome);
+  return nomes;
+}
+
+/** Último peso deste produto (na lista ou nas compras): { qtd, unidade } ou null. */
+export function ultimoPeso(chave) {
+  for (const c of compras()) for (const i of c.itens) if (i.chave === chave && ehPeso(i.unidade)) return { qtd: i.qtd, unidade: i.unidade };
+  return null;
+}
+
 export const mercados = () => col('p', 'mercados').sort((a, b) => (b.usado || 0) - (a.usado || 0));
 export const mercado = (id) => docs.p.c.mercados?.[id] || null;
 export function criarMercado(nome) {
@@ -221,7 +244,7 @@ export function criarMercado(nome) {
   return m.id;
 }
 export function renomearMercado(id, nome) { const m = mercado(id); if (m) put('p', 'mercados', { ...m, nome: capitalizar(nome) }); }
-export function apagarMercado(id) { apagar('p', 'mercados', id); if (docs.p.c.perfis?.[id]) apagar('p', 'perfis', id); }
+export function apagarMercado(id) { esquecerLugar(id); apagar('p', 'mercados', id); if (docs.p.c.perfis?.[id]) apagar('p', 'perfis', id); }
 
 export function perfil(mercadoId) {
   const p = mercadoId ? docs.p.c.perfis?.[mercadoId] : null;
@@ -236,6 +259,19 @@ export function zerarAprendizado(mercadoId) { if (docs.p.c.perfis?.[mercadoId]) 
 export function itensOrdenados(listaId, mercadoId) {
   return ordenar(itensDa(listaId), perfil(mercadoId));
 }
+
+// ---------------------------------------------------------------- Onde fica cada mercado
+// Fica só nos ajustes deste aparelho: não vai para o Drive, para a cópia de segurança nem para
+// listas compartilhadas. A posição da pessoa não é guardada, só o lugar do mercado.
+export const lugares = () => ajuste('lugares', {});
+export const lugarDoMercado = (id) => lugares()[id] || null;
+export function guardarLugar(id, pos) { definirAjuste('lugares', { ...lugares(), [id]: lugarDe(pos) }); avisar({ doc: null }); }
+export function esquecerLugar(id) {
+  if (!lugares()[id]) return;
+  const { [id]: _, ...resto } = lugares();
+  definirAjuste('lugares', resto); avisar({ doc: null });
+}
+export function esquecerLugares() { definirAjuste('lugares', {}); avisar({ doc: null }); }
 
 // ---------------------------------------------------------------- Compra (modo mercado)
 // Sem mercado escolhido, o caminho é aprendido num perfil à parte, que entra no perfil geral.
@@ -300,6 +336,15 @@ export function cancelarCompra(listaId) {
   put(k, 'listas', { ...l, compra: null });
 }
 
+/** No histórico, o que é vendido a peso fica por kg, para comparar compras de pesos diferentes. */
+function precoParaHistorico(i) {
+  const kg = emKg(i.qtd, i.unidade);
+  if (i.porKg || !precoDoPacote(i)) return { preco: i.preco, porKg: !!i.porKg };
+  if (kg && vendidoAPeso(i.nome)) return { preco: precoPorKg(i), porKg: true };
+  if (kg) return { preco: i.preco, porKg: false, kg };
+  return { preco: i.pacotes ? desfazerPacotes(i).preco : i.preco, porKg: false };
+}
+
 /**
  * Termina a compra: guarda preços e a compra no histórico. A ordem já foi aprendida
  * item a item; os itens pegos continuam na lista. Devolve o id da compra.
@@ -312,12 +357,12 @@ export function finalizarCompra(listaId) {
   if (l.compra) { aprenderCompraAtual(listaId); apagar('p', 'aprendendo', c.id); }
   const agora = Date.now();
   for (const i of pegos) if (i.preco > 0) {
-    put('p', 'precos', { id: uuid(), chave: i.chave, nome: i.nome, preco: i.preco, porKg: !!i.porKg, mercadoId: c.mercadoId || null, data: agora });
+    put('p', 'precos', { id: uuid(), chave: i.chave, nome: i.nome, mercadoId: c.mercadoId || null, data: agora, ...precoParaHistorico(i) });
   }
-  const total = Math.round(pegos.reduce((s, i) => s + (i.preco || 0) * (i.porKg ? 1 : (i.qtd || 1)), 0) * 100) / 100;
+  const total = Math.round(pegos.reduce((s, i) => s + valorDe(i), 0) * 100) / 100;
   const compra = {
     id: c.id, listaId, listaNome: l.nome, mercadoId: c.mercadoId || null, inicio: c.inicio, fim: agora, total,
-    itens: pegos.map(i => ({ id: i.id, nome: i.nome, chave: i.chave, qtd: i.qtd || 1, unidade: i.unidade, preco: i.preco || null, porKg: !!i.porKg, categoria: i.categoria, pegoEm: i.pegoEm })),
+    itens: pegos.map(i => ({ id: i.id, nome: i.nome, chave: i.chave, qtd: i.qtd || 1, unidade: i.unidade, preco: i.preco || null, porKg: !!i.porKg, pacote: !!i.pacote, ...(i.pacotes ? { pacotes: i.pacotes } : {}), categoria: i.categoria, pegoEm: i.pegoEm })),
     conferencia: null,
   };
   put('p', 'compras', compra);
@@ -353,19 +398,15 @@ export function produtosComPreco() {
   }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-/** Preço previsto do item: o da etiqueta, ou o último pago (no mesmo mercado, se tiver). */
-export function precoPrevisto(it, mercadoId) {
-  if (it.preco > 0) return it.preco;
-  return ultimoPreco(it.chave, mercadoId)?.preco || null;
-}
+/** Valor previsto do item: o da etiqueta, ou pelo último preço pago (no mesmo mercado, se tiver). */
+export const valorPrevisto = (it, mercadoId) => preverValor(it, it.preco > 0 ? null : ultimoPreco(it.chave, mercadoId));
 export function totais(listaId, mercadoId) {
   let previsto = 0, carrinho = 0, semPreco = 0;
   const c = docs[onde(listaId)]?.c.listas[listaId]?.compra;
   const naCompra = (it) => !c || (it.pegoEm && it.pegoEm >= c.inicio - 60e3);
   for (const it of itensDa(listaId)) {
-    const p = precoPrevisto(it, mercadoId);
-    const v = p ? p * (it.porKg ? 1 : (it.qtd || 1)) : 0;
-    if (!p) semPreco++;
+    const v = valorPrevisto(it, mercadoId) || 0;
+    if (!v) semPreco++;
     previsto += v;
     if (it.pego && naCompra(it)) carrinho += it.preco > 0 ? v : 0;
   }
