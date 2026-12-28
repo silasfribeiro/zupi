@@ -72,10 +72,10 @@ export default function telaInicio(el) {
     const itens = D.itensDa(l.id), falta = itens.filter(i => !i.pego).length;
     const t = D.totais(l.id, l.compra?.mercadoId || l.mercadoId);
     const merc = D.mercado(l.compra?.mercadoId)?.nome;
-    const sub = l.compra ? `No mercado${merc ? ': ' + esc(merc) : ''} · ${falta} ${falta === 1 ? 'falta' : 'faltam'}`
-      : falta ? `${falta} ${falta === 1 ? 'item' : 'itens'} para pegar${t.previsto ? ' · previsto ' + money(t.previsto) : ''}` : itens.length ? 'Tudo pego' : 'Lista vazia: fale o que precisa';
+    const sub = l.compra ? `${merc ? esc(merc) + ' · ' : ''}${falta === 1 ? 'falta 1' : `faltam ${falta}`}`
+      : falta ? `${falta} ${falta === 1 ? 'item' : 'itens'}${t.previsto ? ' · previsto ' + money(t.previsto) : ''}` : 'Toque no microfone e fale o que falta';
     return `<div class="hero ${l.compra ? 'ativa' : ''}">
-      <button class="hero-tx" id="bAbrir" data-lista="${l.id}"><small>${l.compra ? 'Comprando agora' : 'Sua lista'}</small><b>${esc(l.nome)}</b><span>${sub}</span></button>
+      <button class="hero-tx" id="bAbrir" data-lista="${l.id}"><small>${l.compra ? 'Comprando agora' : 'Sua lista'}</small><b>${esc(l.nome)}</b><span>${sub}</span>${falta ? `<span class="hero-itens">${esc(D.itensOrdenados(l.id, l.compra?.mercadoId || l.mercadoId).filter(i => !i.pego).map(i => i.nome).join(', '))}</span>` : ''}</button>
       <button class="mic" id="bVoz" data-lista="${l.id}" aria-label="Adicionar itens por voz">${ic('mic')}</button></div>`;
   }
 
@@ -120,12 +120,12 @@ export default function telaInicio(el) {
 
       ${r.mercados.length ? `<section class="painel">
         <div class="painel-cab"><h3>Por mercado</h3><a class="link" href="#/historico">Compras</a></div>
-        ${r.mercados.slice(0, 5).map(m => `<div class="linha-val"><span class="bolha-p">${ic('store')}</span><span class="tx"><b>${esc(D.mercado(m.id)?.nome || 'Sem mercado')}</b><small>${m.n} ${m.n === 1 ? 'compra' : 'compras'}</small></span><span class="val">${money(m.v)}</span></div>`).join('')}
+        ${r.mercados.slice(0, 5).map(m => `<div class="linha-val"><span class="tx"><b>${esc(D.mercado(m.id)?.nome || 'Sem mercado')}</b><small>${m.n} ${m.n === 1 ? 'compra' : 'compras'}</small></span><span class="val">${money(m.v)}</span></div>`).join('')}
       </section>` : ''}
 
       ${altas.length ? `<section class="painel">
         <div class="painel-cab"><h3>Preços que subiram</h3><a class="link" href="#/precos">Preços</a></div>
-        ${altas.map(p => `<div class="linha-val"><span class="bolha-p">${ic('trend')}</span><span class="tx"><b>${esc(p.nome)}</b><small>${money(p.anterior.preco)} → ${money(p.ultimo.preco)}</small></span><span class="val subiu">+${pct(p.var)}</span></div>`).join('')}
+        ${altas.map(p => `<div class="linha-val"><span class="tx"><b>${esc(p.nome)}</b><small>${money(p.anterior.preco)} → ${money(p.ultimo.preco)}</small></span><span class="val subiu">+${pct(p.var)}</span></div>`).join('')}
       </section>` : ''}
       ` : vazio()}
     </div>${nav('inicio')}`;

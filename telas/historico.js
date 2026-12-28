@@ -3,33 +3,33 @@ import * as D from '../js/dados.js';
 import { ic, esc, money, dataHoraBR, qtdTxt, confirmar, folha, paraValor, toast } from '../js/ui.js';
 import { nav, ir } from '../js/comum.js';
 import { valorDe, precoDoPacote, lerPeso, ehPeso } from '../js/peso.js';
+import { capitalizar } from '../js/texto.js';
 import { valores } from '../js/compras.js';
 import { avisoJuntar, ligarAvisoJuntar } from './juntar.js';
 import { conferirNota, conferenciaHtml } from './conferencia.js';
 
+const mesDe = (d) => new Date(d).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(` de ${new Date().getFullYear()}`, '');
+
 export default function telaHistorico(el) {
   function desenhar() {
     const cs = D.compras();
-    const mes = new Date().toISOString().slice(0, 7);
-    const doMes = cs.filter(c => new Date(c.fim).toISOString().slice(0, 7) === mes);
     const quanto = valores(cs);
-    const gastoMes = doMes.reduce((s, c) => s + quanto.get(c), 0);
+    const meses = new Map(); // "dezembro de 2026" → compras, do mais novo para o mais antigo
+    for (const c of cs) { const m = mesDe(c.fim); meses.set(m, [...(meses.get(m) || []), c]); }
     const aviso = cs.map(avisoJuntar).find(Boolean) || ''; // um de cada vez
     el.innerHTML = `<div class="tela">
-      <div class="topo"><div class="tit"><h1>Compras</h1><small>Histórico e conferência das notas</small></div></div>
-      ${cs.length ? `<div class="totais"><div><small>Gasto este mês</small><b>${money(gastoMes)}</b></div><div><small>Compras no mês</small><b>${doMes.length}</b></div></div>` : ''}
+      <div class="topo"><div class="tit"><h1>Compras</h1></div></div>
       ${aviso}
-      ${cs.map(c => {
+      ${[...meses].map(([mes, doMes]) => `<div class="secao"><span>${capitalizar(mes)}</span><span>${money(doMes.reduce((s, c) => s + quanto.get(c), 0))}</span></div>` + doMes.map(c => {
         const conf = c.conferencia?.resultado;
         const prob = conf ? conf.problemas : null;
         return `<button class="lista-card" data-c="${c.id}">
-          <span class="bolha">${ic(conf ? 'receipt' : 'cart')}</span>
           <span class="info"><b>${esc(D.mercado(c.mercadoId)?.nome || c.listaNome || 'Compra')}</b>
-            <small>${dataHoraBR(c.fim)} · ${c.itens.length} itens
+            <small>${dataHoraBR(c.fim)} · ${c.itens.length} ${c.itens.length === 1 ? 'item' : 'itens'}
             ${conf ? (prob ? ` · <span class="selo vermelho">${prob} ${prob === 1 ? 'problema' : 'problemas'}</span>` : ' · <span class="selo verde">nota ok</span>') : ''}</small></span>
           <span class="num">${money(conf?.aPagar || c.total)}</span>
         </button>`;
-      }).join('') || `<div class="vazio"><img src="icons/logo-marca.png" alt=""><p>Nenhuma compra ainda.</p><p class="small">Quando terminar uma compra numa lista, ela aparece aqui.</p></div>`}
+      }).join('')).join('') || `<div class="vazio"><img src="icons/logo-marca.png" alt=""><p>Nenhuma compra ainda.</p><p class="small">Quando terminar uma compra numa lista, ela aparece aqui.</p></div>`}
     </div>${nav('historico')}`;
     ligarAvisoJuntar(el);
     el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => ir('#/compra/' + b.dataset.c));
@@ -45,17 +45,17 @@ export function telaCompra(el, id) {
     const merc = D.mercado(c.mercadoId);
     const ordem = c.itens.slice().sort((a, b) => (a.pegoEm || 0) - (b.pegoEm || 0));
     el.innerHTML = `<div class="tela">
-      <div class="topo"><a class="bt-ic" href="#/historico">${ic('back')}</a>
+      <div class="topo"><a class="bt-ic" href="#/historico" aria-label="Voltar">${ic('back')}</a>
         <div class="tit"><h2>${esc(merc?.nome || c.listaNome || 'Compra')}</h2><small>${dataHoraBR(c.fim)} · ${esc(c.listaNome || '')}</small></div>
         <button class="bt-ic" id="bApagar" aria-label="Apagar">${ic('trash')}</button></div>
       ${avisoJuntar(c)}
       ${c.conferencia ? conferenciaHtml(c.conferencia) + `<button class="btn sec full" id="bNota" style="margin:8px 0 16px">${ic('camera')}Conferir de novo</button>`
-        : `<div class="card"><h3>${ic('receipt')} Conferir a nota fiscal</h3><p class="small muted">Tire uma foto do cupom. O Zupi compara com o que você marcou e aponta item cobrado a mais, cobrado duas vezes ou que não veio.</p><button class="btn full" id="bNota">${ic('camera')}Fotografar a nota</button></div>`}
-      <div class="secao">Itens, na ordem em que foram pegos</div>
+        : `<button class="btn full" id="bNota">${ic('camera')}Conferir com a nota</button><p class="small muted">A foto do cupom mostra o que foi cobrado a mais, cobrado duas vezes ou não veio.</p>`}
+      <div class="secao"><span>Itens, na ordem em que foram pegos</span><span>${money(c.total)}</span></div>
       <div class="itens">${ordem.map((i, n) => `<div class="item" role="button" tabindex="0" data-i="${i.id}"><span class="marcador num">${n + 1}</span>
         <span class="nome"><b>${qtdTxt(i.qtd, i.unidade) ? `<span class="q">${esc(qtdTxt(i.qtd, i.unidade))}</span> ` : ''}${esc(i.nome)}</b></span>
         <span class="preco">${i.preco ? money(valorDe(i)) : '<span class="muted">sem preço</span>'}</span></div>`).join('')}</div>
-      <p class="small muted" style="margin-top:10px">Total marcado: <b>${money(c.total)}</b>${c.itens.some(i => !i.preco) ? ' (itens sem preço não entram)' : ''}. Toque num item para corrigir.</p>
+      <p class="small muted" style="margin-top:10px">Toque num item para corrigir.${c.itens.some(i => !i.preco) ? ' O que está sem preço não entra no total.' : ''}</p>
     </div>`;
     ligarAvisoJuntar(el);
     el.querySelectorAll('[data-i]').forEach(b => {
@@ -80,7 +80,7 @@ function corrigirItem(compraId, itemId) {
       <div><label class="rot" for="cQ">Quantidade ou peso</label><input class="campo" id="cQ" autocomplete="off" value="${esc(ehPeso(it.unidade) ? qtdTxt(it.qtd, it.unidade) : String(it.qtd || 1).replace('.', ','))}"></div>
       <div><label class="rot" for="cV">Preço ${it.porKg ? 'por kg' : precoDoPacote(it) ? 'total' : 'de cada um'}</label><input class="campo" id="cV" inputmode="decimal" autocomplete="off" placeholder="R$ 0,00" value="${it.preco ? it.preco.toFixed(2).replace('.', ',') : ''}"></div>
     </div>
-    <label class="check-linha"><input type="checkbox" id="cKg" ${it.porKg ? 'checked' : ''}> Preço por kg (vendido a peso)</label>
+    <div class="cats"><label class="ficha"><input type="checkbox" id="cKg" ${it.porKg ? 'checked' : ''}>Preço por kg</label></div>
     <div class="botoes"><button class="btn sec" id="cTirar">${ic('trash')}Tirar</button><button class="btn" id="cOk">Salvar</button></div>`);
   const q = f.querySelector('#cQ'), v = f.querySelector('#cV'), kg = f.querySelector('#cKg');
   const salvar = () => {

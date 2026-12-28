@@ -9,7 +9,7 @@ import { tamanhoDicionario } from '../js/categorias.js';
 import { localizacaoDisponivel, localizacaoLigada, definirLocalizacao } from '../js/localizacao.js';
 import { perguntarLugar, guardarLugarComAviso } from './lugar.js';
 
-const VERSAO_APP = '1.1.1';
+const VERSAO_APP = '1.2.0';
 const ehIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const instalado = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || document.referrer.startsWith('android-app://');
 
@@ -18,14 +18,14 @@ export default function telaAjustes(el) {
     const conta = G.contaGoogle();
     const s = G.statusSync();
     const nLugares = Object.keys(D.lugares()).length;
-    el.innerHTML = `<div class="tela">
+    el.innerHTML = `<div class="tela ajustes">
       <div class="topo"><div class="tit"><h1>Ajustes</h1></div></div>
 
       <div class="card">
         <h3>${ic(G.conectado() ? 'cloud' : 'cloudOff')} Conta Google</h3>
         ${!G.googleConfigurado() ? `<p class="small muted">O login com Google ainda não foi configurado neste site. As listas ficam salvas só neste celular.</p>`
           : G.conectado() ? `<p class="small">Conectado como <b>${esc(conta.nome || conta.email)}</b>${conta.nome ? `<br><span class="muted">${esc(conta.email)}</span>` : ''}</p>
-            <p class="small muted">Listas, mercados, ordem aprendida, histórico e preços ficam no seu Google Drive (pasta <b>Zupi</b>). ${s.fase === 'ok' ? 'Tudo sincronizado.' : esc(s.msg || '')}</p>
+            <p class="small muted">Tudo fica guardado no seu Google Drive, na pasta <b>Zupi</b>. ${s.fase === 'ok' ? 'Tudo sincronizado.' : esc(s.msg || '')}</p>
             <div class="botoes"><button class="btn sec" id="bSair">${ic('logout')}Sair</button><button class="btn" id="bSync">${ic('sync')}Sincronizar</button></div>`
           : `<p class="small">Entre com sua conta Google para guardar tudo no <b>seu</b> Google Drive, usar em outro celular e editar listas junto com outra pessoa, em tempo real.</p>
             <p class="small muted">O Zupi não tem servidor: só enxerga os arquivos que ele mesmo cria no seu Drive.</p>
@@ -33,13 +33,12 @@ export default function telaAjustes(el) {
             <button class="btn full" id="bEntrar">Entrar com Google</button>`}
       </div>
 
-      <button class="lista-card" id="bMercados" style="margin-bottom:14px;border:0"><span class="bolha">${ic('store')}</span>
-        <span class="info"><b>Mercados e caminho aprendido</b><small>${D.mercados().length} ${D.mercados().length === 1 ? 'mercado' : 'mercados'}</small></span>${ic('back', 'gira180')}</button>
+      <button class="lista-card" id="bMercados" ><span class="info"><b>Mercados e caminho aprendido</b><small>${D.mercados().length} ${D.mercados().length === 1 ? 'mercado' : 'mercados'}</small></span>${ic('back', 'gira180')}</button>
 
       <div class="card">
         <h3>${ic('mic')} Voz</h3>
         <label class="check-linha" style="margin-top:6px"><input type="checkbox" id="cFalar" ${D.ajuste('falar') ? 'checked' : ''}> Responder falando ("Adicionado: leite")</label>
-        <p class="small muted">Pode falar vários itens seguidos: "arroz feijão 2 leites queijo 400 gramas". Exemplos: "adiciona 2 leites e sabão em pó" · "risca o arroz" · "o café custou 18,90" · "tira o detergente" · "limpa os marcados"</p>
+        <details><summary>O que dá para falar</summary><ul class="small muted"><li>arroz, feijão, 2 leites e queijo 400 gramas</li><li>risca o arroz</li><li>o café custou 18,90</li><li>tira o detergente</li><li>limpa os marcados</li></ul></details>
       </div>
 
       ${localizacaoDisponivel() ? `<div class="card">
@@ -104,13 +103,11 @@ export function telaMercados(el) {
   function desenhar() {
     const ms = D.mercados();
     el.innerHTML = `<div class="tela">
-      <div class="topo"><a class="bt-ic" href="#/ajustes">${ic('back')}</a><div class="tit"><h2>Mercados</h2><small>O caminho de cada mercado, aprendido nas suas compras</small></div></div>
-      ${ms.map(m => `<button class="lista-card" data-m="${m.id}"><span class="bolha">${ic('store')}</span>
-        <span class="info"><b>${esc(m.nome)}</b><small>${esc(confianca(D.perfilProprio(m.id)).texto)}</small></span>${D.lugarDoMercado(m.id) ? ic('pin') : ''}</button>`).join('')
+      <div class="topo"><a class="bt-ic" href="#/ajustes" aria-label="Voltar">${ic('back')}</a><div class="tit"><h2>Mercados</h2></div></div>
+      ${ms.map(m => `<button class="lista-card" data-m="${m.id}"><span class="info"><b>${esc(m.nome)}</b><small>${esc(confianca(D.perfilProprio(m.id)).texto)}</small></span>${D.lugarDoMercado(m.id) ? ic('pin') : ''}</button>`).join('')
         || `<div class="vazio"><p>Nenhum mercado ainda.</p><p class="small">Escolha o mercado ao começar uma compra numa lista.</p></div>`}
       <button class="btn sec full" id="bNovo" style="margin-top:20px">${ic('plus')}Novo mercado</button>
-      <div class="card" style="margin-top:14px"><h3>${ic('route')} Como o Zupi aprende</h3>
-        <p class="small muted">Durante a compra, ele guarda a ordem em que você marca os itens. Depois de cada compra, ajusta a posição de cada corredor (bebidas, limpeza…) e de cada produto naquele mercado. Produto novo já entra no corredor certo. Se o mercado mudar a arrumação, o Zupi se ajusta nas próximas compras.</p></div>
+      <p class="small muted" style="margin-top:20px">O Zupi guarda a ordem em que você marca os itens e, com o tempo, põe a lista no caminho de cada mercado. Se o mercado mudar a arrumação, ele se ajusta nas próximas compras.</p>
     </div>`;
     el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => detalhe(b.dataset.m));
     el.querySelector('#bNovo').onclick = async () => { const n = await pedirTexto('Nome do mercado', { placeholder: 'Ex.: Atacadão', ok: 'Salvar' }); if (n) perguntarLugar(D.criarMercado(n)); };
