@@ -12,6 +12,9 @@ import { codificarLista } from '../js/sync.js';
 import { lerEtiqueta } from '../js/etiqueta.js';
 import { vozDisponivel, ouvir, parar, falar } from '../js/microfone.js';
 import { tirarFoto, prepararImagem, lerTexto, miniatura } from '../js/camera.js';
+import { ehPeso, emKg, vendidoAPeso, faltaPeso, pesosComuns, lerPeso, valorDe, precoDoPacote, precoPorKg, somarPacotes, pacotesDe } from '../js/peso.js';
+import { descobrirMercado } from '../js/localizacao.js';
+import { perguntarLugar } from './lugar.js';
 import { conferirNota } from './conferencia.js';
 
 export default function telaLista(el, listaId) {
@@ -20,6 +23,7 @@ export default function telaLista(el, listaId) {
   const novos = new Set();
   let recemPego = null;
   let ultimoTocado = null;
+  let aqui = null;  // mercado reconhecido pela localização (só nesta tela, até começar a compra)
 
   el.innerHTML = `<div class="tela com-barra">
     <div class="topo">
@@ -42,7 +46,7 @@ export default function telaLista(el, listaId) {
 
   const conteudo = el.querySelector('#conteudo');
   const inp = el.querySelector('#cmd');
-  const mercadoAtual = () => l.compra?.mercadoId || l.mercadoId || D.ajuste('ultimoMercado');
+  const mercadoAtual = () => l.compra?.mercadoId || (aqui && D.mercado(aqui) ? aqui : null) || l.mercadoId || D.ajuste('ultimoMercado');
 
   // ---------------------------------------------------------------- Desenho
   function desenhar() {
@@ -63,7 +67,7 @@ export default function telaLista(el, listaId) {
     const compraOutra = l.compra && l.compra.por && eu && l.compra.por !== eu;
     conteudo.innerHTML = `
       <div class="faixa">
-        <button class="chip" id="bMercado">${ic('store')}${merc ? esc(merc.nome) : 'Escolher mercado'} ${ic('down')}</button>
+        <button class="chip" id="bMercado">${ic(merc && !l.compra && mId === aqui ? 'pin' : 'store')}${merc ? esc(merc.nome) : 'Escolher mercado'} ${ic('down')}</button>
         <span class="dica">${ic('route')}${esc(merc ? conf.texto : 'Ordem padrão de supermercado')}</span>
       </div>
       ${l.compra ? `<div class="compra-ativa"><span class="tx"><b>${compraOutra ? `${esc(l.compra.por)} está no mercado` : 'Comprando agora'}</b><small>${merc ? esc(merc.nome) + ' · ' : ''}desde ${new Date(l.compra.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></span>
@@ -105,23 +109,25 @@ export default function telaLista(el, listaId) {
   }
 
   function itemHtml(it, mId) {
-    const prev = D.precoPrevisto(it, mId);
+    const prev = D.valorPrevisto(it, mId);
     const ult = D.ultimoPreco(it.chave, mId);
     let tendencia = '';
-    if (it.preco > 0 && ult && ult.preco > 0 && Math.abs(it.preco - ult.preco) >= 0.01) {
-      const p = Math.round((it.preco / ult.preco - 1) * 100);
+    const comparar = ult?.porKg ? precoPorKg(it) : it.porKg || precoDoPacote(it) ? null : it.preco;
+    if (comparar > 0 && ult?.preco > 0 && Math.abs(comparar - ult.preco) >= 0.01) {
+      const p = Math.round((comparar / ult.preco - 1) * 100);
       if (p) tendencia = `<span class="${p > 0 ? 'subiu' : 'desceu'}">${p > 0 ? '▲' : '▼'} ${Math.abs(p)}%</span>`;
     }
     const q = qtdTxt(it.qtd, it.unidade);
     const sub = [
       it.por && l.compartilhada && it.por !== G.primeiroNome() ? `por ${esc(it.por)}` : '',
       it.pego && it.pegoPor && l.compartilhada && it.pegoPor !== G.primeiroNome() ? `pego por ${esc(it.pegoPor)}` : '',
+      it.pacotes?.length > 1 ? esc(it.pacotes.map(p => qtdTxt(p.qtd, p.unidade) || '1×').join(' + ')) : '',
       it.nota ? esc(it.nota) : '',
       tendencia,
     ].filter(Boolean).join(' · ');
     const preco = it.preco > 0
-      ? `<span class="preco">${money(it.porKg ? it.preco : it.preco * (it.unidade === 'kg' ? 1 : it.qtd || 1))}${(it.qtd > 1 && !it.porKg) || it.porKg ? `<small>${money(it.preco)}${it.porKg ? '/kg' : ' un'}</small>` : ''}</span>`
-      : prev ? `<span class="preco previsto">~${money(prev * (it.porKg ? 1 : it.qtd || 1))}</span>` : '';
+      ? `<span class="preco">${money(valorDe(it))}${(it.qtd > 1 && !precoDoPacote(it)) || it.porKg ? `<small>${money(it.preco)}${it.porKg ? '/kg' : ' un'}</small>` : it.pacotes && precoPorKg(it) ? `<small>${money(precoPorKg(it))}/kg</small>` : ''}</span>`
+      : prev ? `<span class="preco previsto">~${money(prev)}</span>` : '';
     return `<div class="item ${it.pego ? 'pego' : ''} ${novos.has(it.id) ? 'novo' : ''} ${recemPego === it.id ? 'recem' : ''}" data-id="${it.id}">
       <span class="marcador">${ic('check')}</span>
       <span class="nome"><b>${q ? `<span class="q">${esc(q)}</span> ` : ''}${esc(it.nome)}</b>${sub ? `<small>${sub}</small>` : ''}</span>
@@ -137,7 +143,7 @@ export default function telaLista(el, listaId) {
     const row = e.target.closest('.item');
     if (row) { alternar(row.dataset.id); return; }
     const sug = e.target.closest('[data-sug]');
-    if (sug) { const f = D.adicionarItens(listaId, [{ nome: sug.dataset.sug, qtd: 1 }]); f.forEach(x => novos.add(x.id)); vibrar(); return; }
+    if (sug) { const f = D.adicionarItens(listaId, [{ nome: sug.dataset.sug, qtd: 1 }]); f.forEach(x => novos.add(x.id)); vibrar(); perguntarPesos(f); return; }
     const id = e.target.closest('button,a')?.id;
     if (id === 'bMercado') escolherMercado();
     if (id === 'bComecar') comecar();
@@ -160,31 +166,160 @@ export default function telaLista(el, listaId) {
     if (!it.pego) perguntarPreco(id);
   }
 
-  /** Ao marcar um item: sempre pergunta quanto custou (digitar ou foto da etiqueta). */
-  function perguntarPreco(id) {
+  const pacoteTxt = (p) => [qtdTxt(p.qtd, p.unidade), money(p.total)].filter(Boolean).join(' · ');
+
+  /**
+   * Ao marcar um item: pergunta quanto custou (digitar ou foto da etiqueta) e confere a quantidade ou o peso.
+   * "Outro pacote" soma mais um no mesmo item. [continuar]: abre com os pacotes que o item já tem.
+   */
+  function perguntarPreco(id, { continuar = false } = {}) {
     const it = D.item(id);
     if (!it) return;
     const ult = D.ultimoPreco(it.chave, mercadoAtual());
+    let pacotes = continuar ? pacotesDe(it) : [];
+    let qtd = continuar ? 1 : it.qtd || 1;
+    let daBalanca = null; // pacote lido da etiqueta da balança que está nos campos
+    let aPeso = ehPeso(it.unidade) || vendidoAPeso(it.nome) && !it.unidade && (it.qtd || 1) === 1;
+    const porKg = !continuar && (it.porKg || (ult ? ult.porKg : aPeso && vendidoAPeso(it.nome)));
     const { el: f, fechar } = folha(`<h2>${esc(it.nome)}</h2>
-      <p class="muted" style="margin-top:0">Quanto custou${it.qtd > 1 && !it.porKg ? ' cada um' : ''}?</p>
+      <div id="qPacotes"></div>
+      <p class="muted" id="qPergunta" style="margin-top:0"></p>
       <div class="linha2"><input class="campo" id="qV" inputmode="decimal" placeholder="R$ 0,00" autocomplete="off">
         <button class="btn sec" id="qFoto" style="flex:0 0 auto">${ic('camera')}Foto</button></div>
       ${ult ? `<div class="cats"><button id="qUlt">Mesmo da última vez: ${money(ult.preco)}${ult.porKg ? '/kg' : ''}</button></div>` : ''}
-      <label class="check-linha"><input type="checkbox" id="qKg" ${(it.porKg || ult?.porKg) ? 'checked' : ''}> Preço por kg (vendido a peso)</label>
-      <div class="botoes"><button class="btn sec" data-fechar>Pular</button><button class="btn" id="qOk">Salvar</button></div>`);
-    const campo = f.querySelector('#qV');
+      <label class="check-linha"><input type="checkbox" id="qKg" ${porKg ? 'checked' : ''}> Preço por kg (vendido a peso)</label>
+      <div id="qPesoBox"><label class="rot" for="qP">Peso</label><input class="campo" id="qP" placeholder="Ex.: 400 g" autocomplete="off" value="${ehPeso(it.unidade) && !continuar ? esc(qtdTxt(it.qtd, it.unidade)) : ''}"></div>
+      <div class="qtd" id="qQtdBox"><span>Quantidade</span>
+        <button id="qMenos" aria-label="Diminuir">−</button><output id="qN"></output><button id="qMais" aria-label="Aumentar">${ic('plus')}</button></div>
+      <p class="small muted" id="qTotal" style="margin-top:10px"></p>
+      <button class="btn sec full" id="qOutro" style="margin-top:12px">${ic('plus')}<span></span></button>
+      <div class="botoes"><button class="btn sec" data-fechar>${continuar ? 'Cancelar' : 'Pular'}</button><button class="btn" id="qOk">Salvar</button></div>`, { aoFechar: guardar });
+    const campo = f.querySelector('#qV'), kg = f.querySelector('#qKg'), peso = f.querySelector('#qP');
     setTimeout(() => campo.focus(), 250);
-    const usar = (preco, porKg) => { campo.value = preco.toFixed(2).replace('.', ','); f.querySelector('#qKg').checked = !!porKg; };
+
+    const comPeso = () => aPeso || kg.checked;
+    /** Peso ou quantidade como está na folha. */
+    const quanto = () => (comPeso() ? lerPeso(peso.value) || {} : { qtd });
+    /** O pacote que está nos campos, ou null se falta o preço (ou o peso, quando o preço é por kg). */
+    function atual() {
+      const preco = paraValor(campo.value), q = quanto();
+      if (!preco || (kg.checked && !q.unidade)) return null;
+      if (!comPeso()) return { qtd, unidade: it.unidade || null, total: preco * qtd, porKg: null };
+      const p = { qtd: q.qtd || 1, unidade: q.unidade || null };
+      if (kg.checked) return { ...p, total: Math.round(preco * emKg(p.qtd, p.unidade) * 100) / 100, porKg: preco };
+      const igual = daBalanca && daBalanca.total === preco && daBalanca.qtd === p.qtd && daBalanca.unidade === p.unidade;
+      return { ...p, total: preco, porKg: igual ? daBalanca.porKg : null };
+    }
+    function desenharFolha() {
+      const preco = paraValor(campo.value), q = quanto(), a = atual();
+      const todos = a ? [...pacotes, a] : pacotes;
+      f.querySelector('#qPacotes').innerHTML = pacotes.length ? `<div class="cats" style="margin:0 0 14px">${pacotes.map((p, i) => `<button data-tirar="${i}" aria-label="Tirar ${esc(pacoteTxt(p))}">${esc(pacoteTxt(p))} ✕</button>`).join('')}</div>` : '';
+      f.querySelectorAll('[data-tirar]').forEach(b => b.onclick = () => { pacotes = pacotes.filter((_, i) => i !== +b.dataset.tirar); desenharFolha(); });
+      f.querySelector('#qPergunta').textContent = pacotes.length ? 'E o outro, quanto custou?' : `Quanto custou${!comPeso() && qtd > 1 ? ' cada um' : ''}?`;
+      f.querySelector('#qPesoBox').style.display = comPeso() ? '' : 'none';
+      f.querySelector('#qQtdBox').style.display = comPeso() ? 'none' : '';
+      f.querySelector('#qN').textContent = qtdTxt(qtd, it.unidade).replace('×', '') || '1';
+      f.querySelector('#qOutro span').textContent = comPeso() ? 'Outro pacote' : 'Outro com preço diferente';
+      f.querySelector('#qTotal').textContent = todos.length > 1 ? `Tudo junto: ${pacoteTxt({ ...somarPacotes(todos), total: somarPacotes(todos).preco })}`
+        : kg.checked && preco ? (a ? `${qtdTxt(q.qtd, q.unidade)} a ${money(preco)}/kg = ${money(a.total)}` : 'Com o peso, o Zupi calcula o total.')
+        : a && !comPeso() && qtd > 1 ? `${qtdTxt(qtd)} ${money(preco)} = ${money(a.total)}` : '';
+    }
+    const mudar = (n) => { qtd = Math.max(1, Math.round((qtd + n) * 1000) / 1000); vibrar(8); desenharFolha(); };
+    f.querySelector('#qMenos').onclick = () => mudar(-1);
+    f.querySelector('#qMais').onclick = () => mudar(1);
+    for (const c of [campo, peso]) c.addEventListener('input', desenharFolha);
+    kg.addEventListener('change', desenharFolha);
+
+    const usar = (preco, k) => { campo.value = preco.toFixed(2).replace('.', ','); kg.checked = !!k; desenharFolha(); };
     f.querySelector('#qUlt')?.addEventListener('click', () => usar(ult.preco, ult.porKg));
-    f.querySelector('#qFoto').onclick = async () => { const r = await fotografarEtiqueta(); if (r?.preco) usar(r.preco, r.porKg); };
+    f.querySelector('#qFoto').onclick = async () => {
+      const r = await fotografarEtiqueta();
+      if (!r?.preco) return;
+      if (r.pacotes?.length) { // etiqueta da balança: já vem com o peso
+        pacotes.push(...r.pacotes.slice(0, -1));
+        daBalanca = r.pacotes.at(-1);
+        aPeso = true;
+        peso.value = qtdTxt(daBalanca.qtd, daBalanca.unidade);
+        usar(daBalanca.total, false);
+      } else usar(r.preco, r.porKg);
+    };
+    /** Falta algo para fechar este pacote? Leva a pessoa para o campo. */
+    const faltaAlgo = () => {
+      if (!paraValor(campo.value)) { campo.focus(); return true; }
+      if (!atual()) { peso.focus(); toast('Qual o peso deste pacote?'); return true; }
+      return false;
+    };
+    f.querySelector('#qOutro').onclick = () => {
+      if (faltaAlgo()) return;
+      pacotes.push(atual());
+      campo.value = ''; peso.value = ''; qtd = 1; daBalanca = null;
+      desenharFolha();
+      campo.focus();
+    };
+    /** Roda ao fechar de qualquer jeito: pacotes e quantidade ficam guardados mesmo se a pessoa pular o preço. */
+    function guardar(patch) {
+      const agora = D.item(id);
+      if (!agora || (continuar && !patch)) return;
+      const p = patch || (pacotes.length ? somarPacotes(pacotes) : quanto());
+      if (Object.keys(p).some(k => p[k] !== agora[k])) D.atualizarItem(id, p);
+    }
     const salvar = () => {
-      const v = paraValor(campo.value);
-      if (!v) { campo.focus(); return; }
-      D.atualizarItem(id, { preco: v, porKg: f.querySelector('#qKg').checked });
+      const preco = paraValor(campo.value), q = quanto();
+      if (preco && !atual() && pacotes.length) { faltaAlgo(); return; }
+      const todos = atual() ? [...pacotes, atual()] : pacotes;
+      if (todos.length > 1 || pacotes.length || todos[0]?.porKg && !kg.checked) { fechar(somarPacotes(todos)); return; }
+      if (preco) { fechar({ ...q, preco, porKg: kg.checked }); return; }
+      if (!Object.keys(q).some(k => q[k] !== it[k])) { campo.focus(); return; }
       fechar();
     };
     f.querySelector('#qOk').onclick = salvar;
-    campo.addEventListener('keydown', (e) => { if (e.key === 'Enter') salvar(); });
+    for (const c of [campo, peso]) c.addEventListener('keydown', (e) => { if (e.key === 'Enter') salvar(); });
+    desenharFolha();
+  }
+
+  /** Queijo, frios e carnes falados sem peso: pergunta quanto (tocar, digitar ou falar). */
+  function perguntarPesos(itens) {
+    const faltam = [...new Map(itens.map(i => [i.id, D.item(i.id)])).values()].filter(i => i && faltaPeso(i));
+    if (!faltam.length) return;
+    const um = faltam.length === 1;
+    const { el: f, fechar } = folha(`<h2>${um ? `Quanto de ${esc(faltam[0].nome.toLowerCase())}?` : 'Qual o peso?'}</h2>
+      ${faltam.map(i => {
+        const ult = D.ultimoPeso(i.chave);
+        const pesos = [...(ult ? [ult] : []), ...pesosComuns(i.nome)].map(p => qtdTxt(p.qtd, p.unidade)).filter((t, n, todos) => todos.indexOf(t) === n);
+        return `<div data-peso="${i.id}">${um ? '' : `<label class="rot">${esc(i.nome)}</label>`}
+          <div class="cats">${pesos.map(t => `<button data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+          <div class="linha2"><input class="campo" placeholder="Outro peso. Ex.: 400 g" aria-label="Peso de ${esc(i.nome)}" autocomplete="off">
+            ${vozDisponivel() ? `<button class="btn sec" data-falar aria-label="Falar o peso" style="flex:0 0 auto">${ic('mic')}</button>` : ''}</div></div>`;
+      }).join('')}
+      <div class="botoes"><button class="btn sec" data-fechar>Sem peso</button><button class="btn" id="pesoOk">Salvar</button></div>`, { aoFechar: parar });
+    const salvar = () => {
+      let errado = null;
+      const pesos = [...f.querySelectorAll('[data-peso]')].map(d => {
+        const c = d.querySelector('.campo'), p = lerPeso(c.value);
+        if (c.value.trim() && !p) errado ||= c;
+        return [d.dataset.peso, p];
+      });
+      if (errado) { errado.focus(); toast('Não entendi o peso. Ex.: 400 g ou 1,5 kg.'); return; }
+      for (const [id, p] of pesos) if (p) D.atualizarItem(id, p);
+      fechar();
+    };
+    f.querySelectorAll('[data-peso]').forEach(d => {
+      const c = d.querySelector('.campo');
+      const marcarBotao = () => d.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === c.value));
+      d.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { c.value = b.dataset.t; marcarBotao(); vibrar(8); if (um) salvar(); });
+      c.addEventListener('input', marcarBotao);
+      c.addEventListener('keydown', (e) => { if (e.key === 'Enter') salvar(); });
+      const mic = d.querySelector('[data-falar]');
+      if (mic) mic.onclick = async () => {
+        try {
+          const dito = await ouvir((t) => { c.value = t; });
+          const p = lerPeso(dito);
+          if (p) { c.value = qtdTxt(p.qtd, p.unidade); marcarBotao(); if (um) salvar(); }
+          else if (dito) toast('Não entendi o peso. Ex.: "400 gramas".');
+        } catch (e) { toast(e.message); }
+      };
+    });
+    f.querySelector('#pesoOk').onclick = salvar;
   }
 
   async function escolherMercado() {
@@ -201,8 +336,10 @@ export default function telaLista(el, listaId) {
       if (!nome) return;
       id = D.criarMercado(nome);
     }
+    aqui = null; // a escolha da pessoa vale mais que a localização
     D.definirAjuste('ultimoMercado', id);
     D.trocarMercadoDaCompra(listaId, id);
+    if (v === '__novo') perguntarLugar(id);
   }
 
   async function comecar() {
@@ -210,7 +347,32 @@ export default function telaLista(el, listaId) {
     if (!D.mercado(m)) { await escolherMercado(); m = mercadoAtual(); if (!D.mercado(m)) return; }
     D.comecarCompra(listaId, m);
     toast('Boa compra! Marque os itens conforme pegar.');
+    perguntarLugar(m);
   }
+
+  /** Se a pessoa está num mercado cadastrado, já deixa ele escolhido. */
+  let procurando = false, procurouEm = 0;
+  async function reconhecerMercado() {
+    if (procurando || Date.now() - procurouEm < 60e3) return;
+    procurando = true;
+    const id = await descobrirMercado(mercadoAtual());
+    procurando = false; procurouEm = Date.now();
+    if (!id || !el.isConnected || !conteudo.isConnected || !D.mercado(id)) return;
+    const nome = D.mercado(id).nome;
+    if (l.compra) {
+      const minha = !l.compra.por || !G.primeiroNome() || l.compra.por === G.primeiroNome();
+      if (!minha || l.compra.mercadoId === id) return;
+      if (!l.compra.mercadoId) { D.trocarMercadoDaCompra(listaId, id); toast(`Você está no ${nome}`); }
+      else toast(`Parece que você está no ${nome}.`, { acao: 'Trocar', aoAgir: () => D.trocarMercadoDaCompra(listaId, id), ms: 8000 });
+      return;
+    }
+    const mudou = mercadoAtual() !== id;
+    aqui = id;
+    desenhar();
+    if (mudou) toast(`Você está no ${nome}`, { acao: 'Trocar', aoAgir: escolherMercado });
+  }
+  const aoVoltar = () => { if (document.visibilityState === 'visible') reconhecerMercado(); };
+  document.addEventListener('visibilitychange', aoVoltar);
 
   async function finalizar() {
     const itens = D.itensDa(listaId);
@@ -228,7 +390,7 @@ export default function telaLista(el, listaId) {
     const terminar = (nota) => {
       const id = D.finalizarCompra(listaId);
       fechar();
-      if (nota) conferirNota(id); else { toast('Compra guardada no histórico.'); }
+      if (nota) conferirNota(id); else { toast('Compra guardada no histórico.'); perguntarLugar(D.compra(id)?.mercadoId); }
     };
     f.querySelector('#bNota').onclick = () => terminar(true);
     f.querySelector('#bSem').onclick = () => terminar(false);
@@ -246,10 +408,12 @@ export default function telaLista(el, listaId) {
         <div><label class="rot">Quantidade</label><input class="campo" id="eQtd" inputmode="decimal" value="${String(it.qtd || 1).replace('.', ',')}"></div>
         <div><label class="rot">Unidade</label><select class="campo" id="eUn">${['', 'un', 'kg', 'g', 'L', 'ml', 'pct', 'cx', 'dz', 'lata', 'garrafa', 'fardo', 'bandeja'].map(u => `<option value="${u}" ${(it.unidade || '') === u ? 'selected' : ''}>${u || '—'}</option>`).join('')}</select></div>
       </div>
-      <label class="rot">Preço ${it.porKg ? 'por kg' : 'unitário'}</label>
+      <label class="rot">Preço ${it.porKg ? 'por kg' : precoDoPacote(it) ? 'total' : 'unitário'}</label>
       <div class="linha2"><input class="campo" id="ePreco" inputmode="decimal" placeholder="R$ 0,00" value="${it.preco ? String(it.preco.toFixed(2)).replace('.', ',') : ''}">
         <button class="btn sec" id="eFoto" style="flex:0 0 auto">${ic('camera')}Etiqueta</button></div>
       <label class="check-linha"><input type="checkbox" id="eKg" ${it.porKg ? 'checked' : ''}> Preço por kg (vendido a peso)</label>
+      ${it.preco > 0 ? `<button class="btn sec full" id="eOutro" style="margin-top:12px">${ic('plus')}${ehPeso(it.unidade) || vendidoAPeso(it.nome) ? 'Outro pacote' : 'Outro com preço diferente'}</button>` : ''}
+      ${it.pacotes?.length > 1 ? `<p class="small muted" style="margin-top:8px">${esc(it.pacotes.map(pacoteTxt).join('  +  '))}</p>` : ''}
       ${hist.length ? `<p class="small muted" style="margin-top:8px">${ic('trend')} Últimos preços: ${hist.map(h => `${money(h.preco)} <span style="opacity:.7">(${new Date(h.data).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}${h.mercadoId && D.mercado(h.mercadoId) ? ' · ' + esc(D.mercado(h.mercadoId).nome) : ''})</span>`).join(', ')}</p>` : ''}
       <label class="rot">Observação</label><input class="campo" id="eNota" value="${esc(it.nota || '')}" placeholder="Ex.: marca Ypê, o maior">
       <label class="rot">Corredor (o Zupi lembra para as próximas vezes)</label>
@@ -258,13 +422,15 @@ export default function telaLista(el, listaId) {
     let cat = it.categoria;
     f.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; f.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('on', x === b)); });
     f.querySelector('#eApagar').onclick = () => { fechar(); D.removerItem(id); toast(`${it.nome} apagado`, { acao: 'Desfazer', aoAgir: () => D.adicionarItens(listaId, [it]) }); };
+    f.querySelector('#eOutro')?.addEventListener('click', () => { fechar(); perguntarPreco(id, { continuar: true }); });
     f.querySelector('#eFoto').onclick = async () => {
       const r = await fotografarEtiqueta();
+      if (r?.pacotes?.length) { fechar(); D.atualizarItem(id, somarPacotes(r.pacotes)); toast(`${it.nome}: ${r.pacotes.map(pacoteTxt).join(' + ')}`); return; }
       if (r?.preco) { f.querySelector('#ePreco').value = r.preco.toFixed(2).replace('.', ','); f.querySelector('#eKg').checked = !!r.porKg; }
     };
     f.querySelector('#eSalvar').onclick = () => {
       const nome = f.querySelector('#eNome').value.trim() || it.nome;
-      const qtd = paraValor(f.querySelector('#eQtd').value) || 1;
+      const qtd = Number(f.querySelector('#eQtd').value.trim().replace(',', '.')) || 1; // três casas: 0,385 kg
       D.atualizarItem(id, {
         ...(chaveDe(nome) !== it.chave || nome !== it.nome ? { nome } : {}),
         qtd, unidade: f.querySelector('#eUn').value || null, preco: paraValor(f.querySelector('#ePreco').value),
@@ -292,23 +458,27 @@ export default function telaLista(el, listaId) {
   function confirmarPreco(etq, foto) {
     return new Promise((res) => {
       const alt = etq?.alternativas?.slice(0, 4) || [];
+      const bal = etq?.pacotes || [], valor = bal.length ? somarPacotes(bal).preco : etq?.preco;
       const { el: f, fechar } = folha(`<h2>${etq ? 'Preço encontrado' : 'Não achei o preço'}</h2>
         <img class="foto-mini" src="${foto}" alt="">
         ${etq?.de ? `<p class="small"><span class="selo verde">Promoção</span> de ${money(etq.de)} por ${money(etq.preco)}</p>` : ''}
         ${etq?.leve ? `<p class="small"><span class="selo verde">leve ${etq.leve} pague ${etq.pague}</span></p>` : ''}
         ${etq?.atacado ? `<p class="small"><span class="selo">a partir de ${etq.atacado.min} un: ${money(etq.atacado.preco)}</span></p>` : ''}
         ${etq?.clube ? `<p class="small muted">A etiqueta fala de preço de clube/cartão: confira qual vale para você.</p>` : ''}
-        <label class="rot">Preço ${etq?.porKg ? 'por kg' : ''}</label>
-        <input class="campo" id="pV" inputmode="decimal" value="${etq ? etq.preco.toFixed(2).replace('.', ',') : ''}" placeholder="R$ 0,00">
+        ${bal.length ? `<p class="small"><span class="selo">Balança</span> ${esc(bal.map(p => pacoteTxt(p) + (p.porKg ? ` (${money(p.porKg)}/kg)` : '')).join(' e '))}</p>` : ''}
+        <label class="rot">Preço ${etq?.porKg ? 'por kg' : bal.length > 1 ? 'dos ' + bal.length + ' pacotes' : ''}</label>
+        <input class="campo" id="pV" ${bal.length > 1 ? 'readonly' : ''} inputmode="decimal" value="${etq ? valor.toFixed(2).replace('.', ',') : ''}" placeholder="R$ 0,00">
         ${alt.length ? `<div class="cats">${alt.map(v => `<button data-v="${v}">${money(v)}</button>`).join('')}</div>` : ''}
-        <label class="check-linha"><input type="checkbox" id="pKg" ${etq?.porKg ? 'checked' : ''}> Preço por kg</label>
+        <label class="check-linha" ${bal.length ? 'style="display:none"' : ''}><input type="checkbox" id="pKg" ${etq?.porKg ? 'checked' : ''}> Preço por kg</label>
         <div class="botoes"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="pOk">Usar este preço</button></div>`,
         { aoFechar: (v) => res(v || null) });
       f.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { f.querySelector('#pV').value = Number(b.dataset.v).toFixed(2).replace('.', ','); });
       f.querySelector('#pOk').onclick = () => {
         const v = paraValor(f.querySelector('#pV').value);
         if (!v) return;
-        fechar({ ...(etq || {}), preco: v, porKg: f.querySelector('#pKg').checked });
+        // Corrigiu o total da balança: o peso continua valendo, o preço por kg não.
+        const pacotes = !bal.length ? null : v === valor ? bal : [{ ...bal[0], total: v, porKg: null }];
+        fechar({ ...(etq || {}), preco: v, porKg: f.querySelector('#pKg').checked, pacotes });
       };
     });
   }
@@ -331,23 +501,26 @@ export default function telaLista(el, listaId) {
       id = D.adicionarItens(listaId, [{ nome, qtd: 1 }])[0]?.id;
     }
     if (!id) return;
-    D.atualizarItem(id, { preco: r.preco, porKg: !!r.porKg });
+    D.atualizarItem(id, r.pacotes ? somarPacotes(r.pacotes) : { preco: r.preco, porKg: !!r.porKg });
     const it = D.item(id);
     if (it && !it.pego && l.compra) D.marcar(id, true);
     toast(`${it?.nome}: ${money(r.preco)}${r.porKg ? '/kg' : ''}`);
   };
 
   // ---------------------------------------------------------------- Voz e texto
+  const qtdFalada = (n) => (n.unidade ? { qtd: n.qtd, unidade: n.unidade } : n.qtd > 1 ? { qtd: n.qtd } : {});
+
   function executar(frase) {
-    const cmd = interpretar(frase);
     const itens = D.itensDa(listaId);
-    let msg = resumo(cmd), desfazer = null;
+    const cmd = interpretar(frase, { conhecidos: D.produtosConhecidos(), naLista: itens.map(i => i.nome) });
+    let msg = resumo(cmd), desfazer = null, semPeso = [];
     switch (cmd.acao) {
       case 'adicionar': {
         if (!cmd.itens.length) { msg = 'Não entendi o item.'; break; }
         const antes = itens.map(i => ({ ...i }));
         const feitos = D.adicionarItens(listaId, cmd.itens);
         feitos.forEach(x => novos.add(x.id));
+        semPeso = feitos;
         desfazer = () => feitos.forEach(x => { const a = antes.find(y => y.id === x.id); if (a) D.atualizarItem(a.id, a); else D.removerItem(x.id); });
         break;
       }
@@ -366,7 +539,7 @@ export default function telaLista(el, listaId) {
           const it = maisParecido(n.nome, itens.filter(i => i.pego !== pego)) || maisParecido(n.nome, itens);
           if (!it) { faltou.push(n); continue; }
           if (pego && !l.compra) D.comecarCompra(listaId, mercadoAtual() || null);
-          if (n.preco) D.atualizarItem(it.id, { preco: n.preco, porKg: !!n.porKg });
+          if (n.preco || n.unidade || n.qtd > 1) D.atualizarItem(it.id, { ...qtdFalada(n), ...(n.preco ? { preco: n.preco, porKg: !!n.porKg } : {}) });
           D.marcar(it.id, pego); feitos.push(it); ultimoTocado = it.id;
         }
         if (faltou.length && pego) {
@@ -383,12 +556,12 @@ export default function telaLista(el, listaId) {
         const n = cmd.itens[0];
         const it = maisParecido(n.nome, itens);
         if (!it) {
-          const [novo] = D.adicionarItens(listaId, [{ nome: n.nome, qtd: 1, preco: n.preco, porKg: n.porKg }]);
+          const [novo] = D.adicionarItens(listaId, [{ nome: n.nome, qtd: n.qtd, unidade: n.unidade, preco: n.preco, porKg: n.porKg }]);
           msg = `${novo.nome} adicionado com ${money(n.preco)}`;
           desfazer = () => D.removerItem(novo.id);
         } else {
-          const antes = { preco: it.preco, porKg: it.porKg };
-          D.atualizarItem(it.id, { preco: n.preco, porKg: n.porKg });
+          const antes = { preco: it.preco, porKg: it.porKg, qtd: it.qtd, unidade: it.unidade };
+          D.atualizarItem(it.id, { ...qtdFalada(n), preco: n.preco, porKg: n.porKg });
           msg = `${it.nome}: ${money(n.preco)}${n.porKg ? '/kg' : ''}`;
           desfazer = () => D.atualizarItem(it.id, antes);
         }
@@ -400,6 +573,7 @@ export default function telaLista(el, listaId) {
     }
     toast(msg, desfazer ? { acao: 'Desfazer', aoAgir: desfazer } : {});
     if (D.ajuste('falar')) falar(msg);
+    perguntarPesos(semPeso);
   }
 
   inp.addEventListener('keydown', (e) => {
@@ -486,5 +660,6 @@ export default function telaLista(el, listaId) {
   }
 
   desenhar();
-  return { atualizar: desenhar, sair: () => { parar(); G.listaAberta(null); } };
+  reconhecerMercado();
+  return { atualizar: desenhar, sair: () => { document.removeEventListener('visibilitychange', aoVoltar); parar(); G.listaAberta(null); } };
 }

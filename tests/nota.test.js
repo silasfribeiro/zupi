@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lerNota, conferir, combina, lerQrNfce } from '../js/nota.js';
+import { lerNota, conferir, combina, lerQrNfce, juntarLeituras } from '../js/nota.js';
 
 const CUPOM = `SUPERMERCADO EXEMPLO LTDA
 CNPJ 00.000.000/0001-00
@@ -65,4 +65,39 @@ test('QR da NFC-e', () => {
   assert.equal(q.chave.length, 44);
   assert.equal(q.uf, '35');
   assert.equal(lerQrNfce('nada'), null);
+});
+
+// Cupom inventado, com o tipo de erro que o leitor comete em cupom de linhas encostadas.
+const A = ['ITEM | COD | DESC | QTDE | UN | VL. UNIT', '0o1 10203 PAO CASEIRO', '0,358 Ka x 20,00 7,16', '002 5544 MUSS FATIADA PD', '0,460 Kg x 40,00 16,00',
+  'Desconto no 1ten 2 - 4,00', '003 5544 HUSS FATIADA PD', '0,250 kg x 40,00 10,00', 'Desconto no item 3 - 2,50', '004 7890000000017 TAPIOCA 1kg', '2,000 PC x 8,50 17 00',
+  'QTD. TOTAL DE ITENS 5', 'VALOR TOTAL R$ 10,16', 'DESCONTO R$ 6,50', 'VALOR A PAGAR R$ 43,66', 'Cart Credito 43,66'];
+const B = [...A]; B[2] = '0,338 Kg x 20,00 7,16'; B[4] = '0,400 Kg x 40,00 16,00'; B[6] = '003 5544 MUSS FATIADA PD'; B[12] = 'VALOR TCTAL R$ 50,16';
+
+test('junta duas leituras: a conta de cada item acha o dígito errado', () => {
+  const j = juntarLeituras([A, B]);
+  assert.deepEqual([j.itens, j.conferem, j.fechou], [4, 4, true]);
+  const n = lerNota(j.texto);
+  assert.deepEqual(n.itens.map(i => [i.qtd, i.unit, i.total]), [[0.358, 20, 7.16], [0.4, 40, 16], [0.25, 40, 10], [2, 8.5, 17]]);
+  assert.match(n.itens[0].descricao, /PAO CASEIRO/);
+  assert.deepEqual([n.total, n.descontoTotal, n.aPagar], [50.16, 6.5, 43.66]);
+  assert.deepEqual(n.descontos.map(d => [d.item, d.valor]), [[1, 4], [2, 2.5]]);
+});
+
+test('dois pacotes de queijo casam com um item, já com o desconto', () => {
+  const n = lerNota(juntarLeituras([A, B]).texto);
+  const r = conferir([{ id: 'p', nome: 'Pão', qtd: 1, preco: 7.16 }, { id: 'q', nome: 'Queijo', qtd: 650, unidade: 'g', preco: 19.5, pacote: true }, { id: 't', nome: 'Tapioca', qtd: 2, preco: 8.5 }], n);
+  assert.equal(r.problemas, 0);
+  assert.equal(r.linhas.find(l => l.item?.id === 'q').totalNota, 19.5);
+  assert.equal(r.linhas.filter(l => l.tipo === 'nao_marcado').length, 0);
+});
+
+test('nomes que o cupom escreve de outro jeito', () => {
+  assert.ok(combina('Queijo', 'MUSS FATIADA PD') >= 0.6);
+  assert.ok(combina('Pasta de dente', 'CR D MENTA 90G') >= 0.6);
+  assert.ok(combina('Queijo', 'PAO CASEIRO') < 0.6);
+});
+
+test('leitura que não é cupom não inventa item', () => {
+  const j = juntarLeituras([['bom dia', 'rua 12', 'x']]);
+  assert.deepEqual([j.itens, j.fechou], [0, false]);
 });
