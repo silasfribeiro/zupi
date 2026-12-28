@@ -4,11 +4,11 @@ import * as G from '../js/drive.js';
 import { ic, esc, money } from '../js/ui.js';
 import { nav, seloSync, ligarSeloSync, ir } from '../js/comum.js';
 import { nomeCategoria } from '../js/categorias.js';
+import { valorDe } from '../js/peso.js';
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const chaveMes = (d) => { const x = new Date(d); return x.getFullYear() * 12 + x.getMonth(); };
 const valorCompra = (c) => c.conferencia?.resultado?.aPagar || c.total || 0;
-const valorItem = (i) => (i.preco || 0) * (i.porKg ? 1 : (i.qtd || 1));
 const pct = (v) => (v * 100).toLocaleString('pt-BR', { maximumFractionDigits: v < 0.1 ? 1 : 0 }) + '%';
 
 /** Gastos das compras por mês, categoria e mercado. Exportado para testes. */
@@ -27,7 +27,7 @@ export function resumir(compras, mesSel, hoje = new Date()) {
   const cats = {}, mercs = {};
   let somaItens = 0;
   for (const c of doMes) {
-    for (const i of c.itens) { const v = valorItem(i); if (!v) continue; somaItens += v; (cats[i.categoria || 'outros'] ||= { v: 0, n: 0 }); cats[i.categoria || 'outros'].v += v; cats[i.categoria || 'outros'].n++; }
+    for (const i of c.itens) { const v = valorDe(i); if (!v) continue; somaItens += v; (cats[i.categoria || 'outros'] ||= { v: 0, n: 0 }); cats[i.categoria || 'outros'].v += v; cats[i.categoria || 'outros'].n++; }
     const m = c.mercadoId || '_';
     (mercs[m] ||= { v: 0, n: 0, id: c.mercadoId }); mercs[m].v += valorCompra(c); mercs[m].n++;
   }

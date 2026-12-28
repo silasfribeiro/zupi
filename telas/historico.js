@@ -2,6 +2,7 @@
 import * as D from '../js/dados.js';
 import { ic, esc, money, dataHoraBR, qtdTxt, confirmar } from '../js/ui.js';
 import { nav, ir } from '../js/comum.js';
+import { valorDe } from '../js/peso.js';
 import { conferirNota, conferenciaHtml } from './conferencia.js';
 
 export default function telaHistorico(el) {
@@ -46,7 +47,7 @@ export function telaCompra(el, id) {
       <div class="secao">Itens, na ordem em que foram pegos</div>
       <div class="itens">${ordem.map((i, n) => `<div class="item"><span class="marcador num">${n + 1}</span>
         <span class="nome"><b>${qtdTxt(i.qtd, i.unidade) ? `<span class="q">${esc(qtdTxt(i.qtd, i.unidade))}</span> ` : ''}${esc(i.nome)}</b></span>
-        ${i.preco ? `<span class="preco">${money(i.porKg ? i.preco : i.preco * (i.qtd || 1))}</span>` : ''}</div>`).join('')}</div>
+        ${i.preco ? `<span class="preco">${money(valorDe(i))}</span>` : ''}</div>`).join('')}</div>
       <p class="small muted" style="margin-top:10px">Total marcado: <b>${money(c.total)}</b>${c.itens.some(i => !i.preco) ? ' (itens sem preço não entram)' : ''}</p>
     </div>`;
     el.querySelector('#bNota').onclick = () => conferirNota(id);

@@ -2,7 +2,7 @@
 import * as D from '../js/dados.js';
 import { ic, esc, money, toast, folha, carregando } from '../js/ui.js';
 import { ir } from '../js/comum.js';
-import { tirarFoto, prepararImagem, lerTexto, lerQr } from '../js/camera.js';
+import { tirarFoto, prepararImagem, lerCupom, lerQr } from '../js/camera.js';
 import { lerNota, conferir, lerQrNfce } from '../js/nota.js';
 
 /** Tira a foto da nota, confere e abre a página da compra com o resultado. */
@@ -27,8 +27,7 @@ export async function conferirNota(compraId) {
     try {
       const img = await prepararImagem(arq, 2200, { contraste: 1.5 });
       if (!qr) { try { qr = lerQrNfce(await lerQr(img)); } catch (_) {} }
-      const r = await lerTexto(img, { modo: 'nota', progresso: (t, p) => c.texto(t, p) });
-      textos.push(r.texto);
+      textos.push(await lerCupom(img, { progresso: (t, p) => c.texto(t, p) }));
       c.fechar();
     } catch (e) { c.fechar(); toast(e.message); break; }
     const nota = lerNota(textos.join('\n'));
@@ -46,7 +45,7 @@ export async function conferirNota(compraId) {
   const nota = lerNota(textos.join('\n'));
   if (!nota.itens.length) { ir('#/compra/' + compraId); return; }
   const compra = D.compra(compraId);
-  const resultado = conferir(compra.itens.map(i => ({ id: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco, unidade: i.porKg ? 'kg' : i.unidade })), nota);
+  const resultado = conferir(compra.itens.map(i => ({ id: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco, unidade: i.unidade, porKg: i.porKg, pacote: i.pacote })), nota);
   D.salvarConferencia(compraId, { em: Date.now(), nota, resultado, qr, texto: textos.join('\n').slice(0, 20000) });
   ir('#/compra/' + compraId);
 }
