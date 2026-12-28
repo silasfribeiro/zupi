@@ -72,3 +72,26 @@ test('o primeiro pacote sai do preço que o item já tinha', () => {
   assert.deepEqual(pacotesDe({ qtd: 2, unidade: null, preco: 9.89 }), [{ qtd: 2, unidade: null, total: 19.78, porKg: null }]);
   assert.deepEqual(pacotesDe({ qtd: 1, preco: null }), []);
 });
+
+test('mais e menos: passo de acordo com a unidade', async () => {
+  const { mudarQtd } = await import('../js/peso.js');
+  assert.equal(mudarQtd({ qtd: 1 }, 1), 2);
+  assert.equal(mudarQtd({ qtd: 1 }, -1), null);
+  assert.equal(mudarQtd({ qtd: 300, unidade: 'g' }, 1), 400);
+  assert.equal(mudarQtd({ qtd: 385, unidade: 'g' }, 1), 400);
+  assert.equal(mudarQtd({ qtd: 385, unidade: 'g' }, -1), 300);
+  assert.equal(mudarQtd({ qtd: 100, unidade: 'g' }, -1), null);
+  assert.equal(mudarQtd({ qtd: 1.5, unidade: 'kg' }, -1), 1);
+  assert.equal(mudarQtd({ qtd: 1, unidade: 'kg' }, 1), 1.5);
+});
+
+test('variação de preço: por unidade ou por kg, nunca pelo total', async () => {
+  const { variacao } = await import('../js/peso.js');
+  assert.equal(variacao({ preco: 11 }, { preco: 10 }), 10);
+  assert.equal(variacao({ preco: 9 }, { preco: 10 }), -10);
+  assert.equal(variacao({ preco: 10 }, { preco: 10 }), 0);
+  assert.equal(variacao({ preco: 10 }, null), 0, 'sem compra anterior');
+  assert.equal(variacao({ preco: 55, porKg: true }, { preco: 50, porKg: true }), 10);
+  assert.equal(variacao({ preco: 12, kg: 0.5 }, { preco: 20, kg: 1 }), 20, 'pacotes de pesos diferentes');
+  assert.equal(variacao({ preco: 12 }, { preco: 50, porKg: true }), 0, 'um a peso e o outro não');
+});
