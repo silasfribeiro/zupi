@@ -3,7 +3,8 @@ import * as D from '../js/dados.js';
 import { ic, esc, money, toast, folha, carregando } from '../js/ui.js';
 import { ir } from '../js/comum.js';
 import { tirarFoto, prepararImagem, lerCupom, lerQr } from '../js/camera.js';
-import { lerNota, conferir, lerQrNfce } from '../js/nota.js';
+import { lerNota, lerQrNfce } from '../js/nota.js';
+import { conferirItens } from '../js/compras.js';
 
 /** Tira a foto da nota, confere e abre a página da compra com o resultado. */
 export async function conferirNota(compraId) {
@@ -45,7 +46,7 @@ export async function conferirNota(compraId) {
   const nota = lerNota(textos.join('\n'));
   if (!nota.itens.length) { ir('#/compra/' + compraId); return; }
   const compra = D.compra(compraId);
-  const resultado = conferir(compra.itens.map(i => ({ id: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco, unidade: i.unidade, porKg: i.porKg, pacote: i.pacote })), nota);
+  const resultado = conferirItens(compra.itens, nota);
   D.salvarConferencia(compraId, { em: Date.now(), nota, resultado, qr, texto: textos.join('\n').slice(0, 20000) });
   ir('#/compra/' + compraId);
 }

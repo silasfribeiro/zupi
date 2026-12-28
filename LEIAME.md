@@ -22,12 +22,19 @@ pessoa. Funciona no Android (app instalado, que abre este site em tela cheia) e 
 ## Estrutura
 
 - `index.html`, `style.css`, `sw.js`, `manifest.webmanifest`: o app web (PWA), publicado no GitHub Pages
-- `js/`: lógica. Puros e testados: `texto.js`, `voz.js`, `categorias.js`, `ordem.js`, `etiqueta.js`, `nota.js`, `sync.js`, `cupom.js`, `peso.js`, `lugar.js`.
+- `js/`: lógica. Puros e testados: `texto.js`, `voz.js`, `categorias.js`, `ordem.js`, `etiqueta.js`, `nota.js`, `sync.js`, `cupom.js`, `peso.js`, `lugar.js`, `compras.js`.
   Navegador: `dados.js` (IndexedDB), `drive.js` (Google), `camera.js` (foto, OCR e QR), `microfone.js`, `localizacao.js`, `ui.js`
 - `telas/`: telas do app
 - `tests/`: testes (`node --test tests/`)
 - `android/`: app Android (Trusted Web Activity). O APK é gerado no GitHub Actions e publicado na release `apk`
 - `config.js`: chaves públicas do Google (login e Drive)
+
+## Compras terminadas
+
+Marcar de novo, até 4 horas depois, um item que estava na compra (ou, até 20 minutos, um que faltou marcar)
+corrige a compra terminada em vez de começar outra. Preço e quantidade mudados na lista nesse prazo também
+vão para ela, e na página da compra dá para corrigir qualquer item, sem prazo. Se a nota de uma compra tem os
+itens de outra do mesmo mercado e dia, o Zupi oferece juntar as duas. A mesma nota conta uma vez no mês.
 
 ## Google Cloud (login e Drive)
 

@@ -9,7 +9,8 @@
 import { merge, temNovidade, docVazio, VERSAO } from './sync.js';
 import { chave as chaveDe, capitalizar } from './texto.js';
 import { categorizar } from './categorias.js';
-import { somarQtd, ehPeso, emKg, valorDe, precoDoPacote, precoPorKg, vendidoAPeso, desfazerPacotes, valorPrevisto as preverValor } from './peso.js';
+import { itemDaCompra, totalDe, comItens, porItem, paraCorrigir, juntar, CORRIGIR } from './compras.js';
+import { somarQtd, ehPeso, emKg, precoDoPacote, precoPorKg, vendidoAPeso, desfazerPacotes, valorPrevisto as preverValor } from './peso.js';
 import { lugarDe } from './lugar.js';
 import { aprender, perfilVazio, perfilGeral, ordenar } from './ordem.js';
 
@@ -72,7 +73,7 @@ async function salvarIndice() { await kvSet('docs', Object.keys(docs)); }
 // ---------------------------------------------------------------- Escrita básica
 function put(k, col, rec, { remoto = false } = {}) {
   const d = docs[k];
-  rec._m = Math.max(Date.now(), (d.c[col]?.[rec.id]?._m || 0) + 1);
+  rec._m = Math.max(Date.now(), (d.c[col]?.[rec.id]?._m || 0) + 1, (d.del[rec.id] || 0) + 1); // vale mesmo se foi apagado agora há pouco
   (d.c[col] ||= {})[rec.id] = rec;
   sujar(k, remoto);
 }
@@ -188,24 +189,32 @@ function acharItem(id) {
 }
 export function item(id) { return acharItem(id)[1]; }
 
-export function atualizarItem(id, patch) {
-  const [k, it] = acharItem(id);
-  if (!it) return;
+/** O item com as mudanças. Preço digitado para um item com peso é o do pedaço inteiro (a não ser que seja por kg). */
+function comMudancas(it, patch) {
   const rec = { ...it, ...patch };
   if (patch.nome != null) { rec.nome = capitalizar(patch.nome); rec.chave = chaveDe(patch.nome); }
-  // Preço digitado para um item com peso é o do pedaço inteiro (a não ser que seja por kg).
-  if (patch.pacotes) { put(k, 'itens', rec); return; }
+  if (patch.pacotes) return rec;
   if (it.pacotes) {
     const mudouPreco = rec.preco !== it.preco || !!rec.porKg !== !!it.porKg;
     if (mudouPreco) rec.pacotes = null;
-    else if (rec.qtd !== it.qtd || (rec.unidade || null) !== (it.unidade || null)) { put(k, 'itens', { ...rec, ...desfazerPacotes(it) }); return; }
+    else if (rec.qtd !== it.qtd || (rec.unidade || null) !== (it.unidade || null)) return { ...rec, ...desfazerPacotes(it) };
   }
   if (rec.preco !== it.preco || !!rec.porKg !== !!it.porKg || ehPeso(rec.unidade) !== ehPeso(it.unidade)) rec.pacote = !!rec.preco && !rec.porKg && ehPeso(rec.unidade);
+  return rec;
+}
+
+export function atualizarItem(id, patch) {
+  const [k, it] = acharItem(id);
+  if (!it) return;
+  const rec = comMudancas(it, patch);
   if (patch.categoria && patch.categoria !== it.categoria) {
     // Aprende a categoria escolhida para este produto (vale para as próximas vezes).
     put('p', 'categorias', { id: rec.chave, categoria: patch.categoria });
   }
   put(k, 'itens', rec);
+  // Preço ou quantidade corrigidos logo depois de terminar: a compra guardada acompanha.
+  const c = rec.pego && compraTerminadaDo(rec);
+  if (c && Date.now() - c.fim <= CORRIGIR) gravarCompra(porItem(c, rec));
 }
 
 export function removerItem(id) { const [k] = acharItem(id); if (k) apagar(k, 'itens', id); }
@@ -295,7 +304,18 @@ function devolverBase(compraId) {
   apagar('p', 'aprendendo', compraId);
 }
 function pegosDaCompra(listaId, c) {
-  return itensDa(listaId).filter(i => i.pego && i.pegoEm && i.pegoEm >= c.inicio - 60e3).sort((a, b) => a.pegoEm - b.pegoEm);
+  return itensDa(listaId).filter(i => i.pego && naCompra(i, c)).sort((a, b) => a.pegoEm - b.pegoEm);
+}
+/** Pego nesta compra. Vale também o marcado até um minuto antes dela, se não for da compra anterior. */
+function naCompra(it, c) {
+  if (!it.pegoEm || it.pegoEm < c.inicio - 60e3) return false;
+  return it.pegoEm >= c.inicio || !compras().some(o => o.id !== c.id && o.listaId === it.listaId && ehDaCompra(it, o));
+}
+const ehDaCompra = (it, c) => c.itens.some(i => i.id === it.id) && it.pegoEm <= Math.max(c.fim, c.corrigida || 0);
+/** A compra terminada em que este item da lista entrou, se não tem outra aberta. */
+function compraTerminadaDo(it) {
+  if (docs[onde(it.listaId)]?.c.listas[it.listaId]?.compra) return null;
+  return compras().find(c => c.listaId === it.listaId && ehDaCompra(it, c)) || null;
 }
 function aprenderCompraAtual(listaId) {
   const k = onde(listaId); if (!k) return;
@@ -355,23 +375,91 @@ export function finalizarCompra(listaId) {
   const c = l.compra || { id: uuid(), mercadoId: l.mercadoId || null, inicio: Date.now() };
   const pegos = pegosDaCompra(listaId, c);
   if (l.compra) { aprenderCompraAtual(listaId); apagar('p', 'aprendendo', c.id); }
-  const agora = Date.now();
-  for (const i of pegos) if (i.preco > 0) {
-    put('p', 'precos', { id: uuid(), chave: i.chave, nome: i.nome, mercadoId: c.mercadoId || null, data: agora, ...precoParaHistorico(i) });
-  }
-  const total = Math.round(pegos.reduce((s, i) => s + valorDe(i), 0) * 100) / 100;
+  const itens = pegos.map(itemDaCompra);
   const compra = {
-    id: c.id, listaId, listaNome: l.nome, mercadoId: c.mercadoId || null, inicio: c.inicio, fim: agora, total,
-    itens: pegos.map(i => ({ id: i.id, nome: i.nome, chave: i.chave, qtd: i.qtd || 1, unidade: i.unidade, preco: i.preco || null, porKg: !!i.porKg, pacote: !!i.pacote, ...(i.pacotes ? { pacotes: i.pacotes } : {}), categoria: i.categoria, pegoEm: i.pegoEm })),
+    id: c.id, listaId, listaNome: l.nome, mercadoId: c.mercadoId || null, inicio: c.inicio, fim: Date.now(), total: totalDe(itens), itens,
     conferencia: null,
   };
-  put('p', 'compras', compra);
+  gravarCompra(compra);
   put(k, 'listas', { ...l, compra: null, mercadoId: c.mercadoId || l.mercadoId || null });
   return compra.id;
 }
 
 export const compras = () => col('p', 'compras').sort((a, b) => b.fim - a.fim);
 export const compra = (id) => docs.p.c.compras?.[id] || null;
+
+/** Grava a compra e os preços dela no histórico, no lugar dos que ela já tinha. */
+function gravarCompra(c) {
+  put('p', 'compras', { ...c });
+  const velhos = Object.fromEntries(precosDaCompra(c).map(p => [p.id, p]));
+  for (const i of c.itens) if (i.preco > 0) {
+    const id = `${c.id}:${i.id}`;
+    const novo = { id, compraId: c.id, chave: i.chave, nome: i.nome, mercadoId: c.mercadoId || null, data: c.fim, ...precoParaHistorico(i) };
+    const { _m, ...velho } = velhos[id] || {};
+    if (JSON.stringify(velho) !== JSON.stringify(novo)) put('p', 'precos', novo);
+    delete velhos[id];
+  }
+  for (const id of Object.keys(velhos)) apagar('p', 'precos', id);
+}
+/** Até a 1.1.0 o preço não dizia de qual compra era, mas tinha exatamente a hora do fim dela. */
+const precosDaCompra = (c) => col('p', 'precos').filter(p => (p.compraId ? p.compraId === c.id : p.data === c.fim));
+
+/** Marcar este item agora corrige qual compra terminada? null: nenhuma, começa outra. */
+export function compraParaCorrigir(listaId, itemId, mercadoId) {
+  const it = item(itemId);
+  if (!it || lista(listaId)?.compra) return null;
+  return paraCorrigir(compras().find(c => c.listaId === listaId), it, mercadoId);
+}
+/** Marca o item e põe na compra já terminada. Devolve como desfazer na compra. */
+export function marcarNaCompra(compraId, itemId) {
+  const antes = copia(compra(compraId));
+  marcar(itemId, true);
+  gravarCompra({ ...porItem(compra(compraId), item(itemId)), corrigida: Date.now() });
+  return () => { if (compra(compraId)) gravarCompra(antes); };
+}
+/** Começa uma compra com um item que foi marcado agora há pouco. */
+export function comecarCompraCom(listaId, itemId, mercadoId) {
+  comecarCompra(listaId, mercadoId);
+  if (item(itemId)?.pego) marcar(itemId, true);
+}
+
+/** Corrige um item de uma compra do histórico (e o da lista, se ainda é o mesmo). */
+export function atualizarItemDaCompra(compraId, itemId, patch) {
+  const c = compra(compraId), it = c?.itens.find(i => i.id === itemId);
+  if (!it) return;
+  const novo = comMudancas(it, patch);
+  gravarCompra(comItens(c, c.itens.map(i => (i === it ? itemDaCompra(novo) : i))));
+  const [k, naLista] = acharItem(itemId);
+  if (naLista?.pego && compraTerminadaDo(naLista)?.id === compraId) {
+    const { qtd, unidade, preco, porKg, pacote, pacotes = null } = novo;
+    put(k, 'itens', { ...naLista, qtd, unidade, preco, porKg, pacote, pacotes });
+  }
+}
+export function tirarDaCompra(compraId, itemId) {
+  const c = compra(compraId); if (!c) return;
+  gravarCompra(comItens(c, c.itens.filter(i => i.id !== itemId)));
+}
+
+/** Junta duas compras que eram uma só; fica o id da primeira. Devolve como desfazer. */
+export function juntarCompras(id, outroId) {
+  const a = copia(compra(id)), b = copia(compra(outroId));
+  if (!a || !b || id === outroId) return null;
+  const precos = [...precosDaCompra(a), ...precosDaCompra(b)].map(copia);
+  for (const p of precosDaCompra(b)) apagar('p', 'precos', p.id);
+  for (const p of precosDaCompra(a)) apagar('p', 'precos', p.id);
+  apagar('p', 'compras', outroId);
+  gravarCompra(juntar(a, b));
+  return () => {
+    for (const p of precosDaCompra(compra(id) || a)) apagar('p', 'precos', p.id);
+    put('p', 'compras', a); put('p', 'compras', b);
+    for (const p of precos) put('p', 'precos', p);
+  };
+}
+/** A pessoa disse que são duas compras: não sugere mais juntar. */
+export function separarCompras(id, outroId) {
+  const c = compra(id); if (c) put('p', 'compras', { ...c, separadas: [...(c.separadas || []), outroId] });
+}
+
 export function salvarConferencia(compraId, conferencia) {
   const c = compra(compraId); if (!c) return;
   put('p', 'compras', { ...c, conferencia });
@@ -403,12 +491,11 @@ export const valorPrevisto = (it, mercadoId) => preverValor(it, it.preco > 0 ? n
 export function totais(listaId, mercadoId) {
   let previsto = 0, carrinho = 0, semPreco = 0;
   const c = docs[onde(listaId)]?.c.listas[listaId]?.compra;
-  const naCompra = (it) => !c || (it.pegoEm && it.pegoEm >= c.inicio - 60e3);
   for (const it of itensDa(listaId)) {
     const v = valorPrevisto(it, mercadoId) || 0;
     if (!v) semPreco++;
     previsto += v;
-    if (it.pego && naCompra(it)) carrinho += it.preco > 0 ? v : 0;
+    if (it.pego && (!c || naCompra(it, c))) carrinho += it.preco > 0 ? v : 0;
   }
   return { previsto: Math.round(previsto * 100) / 100, carrinho: Math.round(carrinho * 100) / 100, semPreco };
 }
