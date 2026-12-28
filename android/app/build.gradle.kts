@@ -44,4 +44,6 @@ android {
 
 dependencies {
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.5.0")
+    // Localização (para reconhecer o mercado): o Chrome pede ao app, e o app pede ao Android.
+    implementation("com.google.androidbrowserhelper:locationdelegation:1.1.1")
 }
