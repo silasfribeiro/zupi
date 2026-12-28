@@ -186,6 +186,10 @@ label.rot { display: block; font-size: 13px; color: var(--suave); margin-top: 16
 .opcao > .ic { color: #A98BFF; }
 .check-linha { display: flex; gap: 12px; align-items: center; margin-top: 14px; font-size: 15px; }
 .check-linha input { width: 20px; height: 20px; accent-color: var(--destaque); }
+.qtd { display: flex; align-items: center; gap: 6px; margin-top: 14px; font-size: 15px; }
+.qtd > span { flex: 1; }
+.qtd output { min-width: 44px; text-align: center; font: 600 18px Sora, sans-serif; }
+.qtd button { width: 48px; height: 48px; border-radius: 14px; background: var(--sup2); display: grid; place-items: center; font-size: 22px; }
 .cats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .cats button { min-height: 38px; padding: 0 14px; border-radius: 99px; background: var(--sup2); font-size: 14px; }
 .cats button.on { background: var(--destaque); }

@@ -6,6 +6,9 @@ Lista de compras por voz que aprende o caminho do seu mercado.
 - **Ordem que se aprende sozinha:** durante a compra, o Zupi guarda em que ordem os itens são pegos e,
   com o tempo, ordena a lista no caminho de cada mercado. Aprende por corredor (categoria), então um
   produto novo já cai no lugar certo, e guarda a ordem de cada mercado separado.
+- **Vários itens de uma vez:** "arroz feijão 2 leites queijo 400 gramas" vira quatro itens, mesmo sem pausa.
+- **Itens a peso:** queijo, frios e carnes guardam o peso; se não for falado, o Zupi pergunta.
+- **Mercado pela localização:** depois de dizer uma vez "Estou aqui", o Zupi reconhece o mercado sozinho.
 - **Preço por foto:** fotografe a etiqueta e o Zupi lê o preço (também "de/por", preço por kg,
   "leve 3 pague 2", atacado).
 - **Conferência da nota:** no fim da compra, a foto do cupom é comparada com o que foi marcado:
@@ -19,8 +22,8 @@ pessoa. Funciona no Android (app instalado, que abre este site em tela cheia) e 
 ## Estrutura
 
 - `index.html`, `style.css`, `sw.js`, `manifest.webmanifest`: o app web (PWA), publicado no GitHub Pages
-- `js/`: lógica. Puros e testados: `texto.js`, `voz.js`, `categorias.js`, `ordem.js`, `etiqueta.js`, `nota.js`, `sync.js`.
-  Navegador: `dados.js` (IndexedDB), `drive.js` (Google), `camera.js` (foto, OCR e QR), `microfone.js`, `ui.js`
+- `js/`: lógica. Puros e testados: `texto.js`, `voz.js`, `categorias.js`, `ordem.js`, `etiqueta.js`, `nota.js`, `sync.js`, `cupom.js`, `peso.js`, `lugar.js`.
+  Navegador: `dados.js` (IndexedDB), `drive.js` (Google), `camera.js` (foto, OCR e QR), `microfone.js`, `localizacao.js`, `ui.js`
 - `telas/`: telas do app
 - `tests/`: testes (`node --test tests/`)
 - `android/`: app Android (Trusted Web Activity). O APK é gerado no GitHub Actions e publicado na release `apk`
@@ -39,3 +42,7 @@ A chave de assinatura fica fora do repositório. O workflow `App Android` lê os
 `ZUPI_KEYSTORE_B64` (arquivo .p12 em base64) e `ZUPI_KEYSTORE_PASSWORD`. A impressão digital do
 certificado precisa estar em `https://silasfribeiro.github.io/.well-known/assetlinks.json`
 (repositório silasfribeiro.github.io) para o app abrir em tela cheia.
+
+A localização dentro do app depende do `ServicoZupi` (Location Delegation): sem ele, o Chrome nega a
+localização para o site aberto pelo app, sem perguntar nada. Mudou algo em `android/`? As pessoas precisam
+baixar e instalar o APK novo; o resto se atualiza sozinho.
