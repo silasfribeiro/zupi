@@ -69,3 +69,6 @@ export const ehProduto = (k) => PALAVRA.has(k);
 
 /** Quantos produtos o dicionário conhece (para a tela "sobre"). */
 export const tamanhoDicionario = () => PALAVRA.size;
+
+/** Os produtos do dicionário, como estão escritos nele (sem acento). */
+export const produtosDoDicionario = () => Object.values(DIC).flatMap(l => l.split('|'));

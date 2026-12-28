@@ -5,6 +5,7 @@ import * as G from '../js/drive.js';
 import { ic, esc, money, qtdTxt, toast, folha, confirmar, pedirTexto, escolher, carregando, paraValor, vibrar } from '../js/ui.js';
 import { ir } from '../js/comum.js';
 import { interpretar, resumo } from '../js/voz.js';
+import { completar } from '../js/sugerir.js';
 import { maisParecido, chave as chaveDe } from '../js/texto.js';
 import { CATEGORIAS, CAT } from '../js/categorias.js';
 import { confianca } from '../js/ordem.js';
@@ -12,7 +13,7 @@ import { codificarLista } from '../js/sync.js';
 import { lerEtiqueta } from '../js/etiqueta.js';
 import { vozDisponivel, ouvir, parar, falar } from '../js/microfone.js';
 import { tirarFoto, prepararImagem, lerTexto, miniatura } from '../js/camera.js';
-import { ehPeso, emKg, vendidoAPeso, faltaPeso, pesosComuns, lerPeso, valorDe, precoDoPacote, precoPorKg, somarPacotes, pacotesDe } from '../js/peso.js';
+import { ehPeso, emKg, vendidoAPeso, faltaPeso, pesosComuns, lerPeso, valorDe, precoDoPacote, precoPorKg, somarPacotes, pacotesDe, mudarQtd } from '../js/peso.js';
 import { descobrirMercado } from '../js/localizacao.js';
 import { perguntarLugar } from './lugar.js';
 import { conferirNota } from './conferencia.js';
@@ -23,32 +24,47 @@ export default function telaLista(el, listaId) {
   const novos = new Set();
   let recemPego = null;
   let ultimoTocado = null;
+  let aberto = null;      // item com os botões de quantidade à mostra
+  let verAntes = null;    // comprados antes: aberto ou fechado pela pessoa (null: aberto fora da compra)
+  let todosAntes = false;
+  let antesNaTela = [];
   let aqui = null;  // mercado reconhecido pela localização (só nesta tela, até começar a compra)
 
   el.innerHTML = `<div class="tela com-barra">
-    <div class="topo">
-      <a class="bt-ic" href="#/listas" aria-label="Voltar">${ic('back')}</a>
-      <div class="tit" id="tit"></div>
-      <button class="bt-ic" id="bMenu" aria-label="Mais opções">${ic('more')}</button>
+    <div class="fixo">
+      <div class="topo">
+        <a class="bt-ic" href="#/listas" aria-label="Voltar">${ic('back')}</a>
+        <button class="tit" id="bMercado"></button>
+        <button class="bt-ic" id="bMenu" aria-label="Mais opções">${ic('more')}</button>
+      </div>
+      <div id="faixa"></div>
     </div>
     <div id="conteudo"></div>
   </div>
   <div class="barra-cmd">
     <div class="ouvido" id="ouvido"></div>
+    <div class="acima" id="acima"></div>
     <div class="dentro">
       <div class="campo-cmd">
-        <input id="cmd" placeholder="${vozDisponivel() ? 'Fale ou digite: 2 leites e pão' : 'Digite ou use o microfone do teclado'}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences">
+        <input id="cmd" placeholder="${vozDisponivel() ? 'Fale ou digite um item' : 'Digite um item'}" enterkeyhint="send" autocomplete="off" autocapitalize="sentences">
         <button class="cam" id="bCam" aria-label="Foto da etiqueta">${ic('camera')}</button>
       </div>
       <button class="mic" id="bMic" aria-label="Falar">${ic('mic')}</button>
     </div>
   </div>`;
 
+  const tela = el.querySelector('.tela');
   const conteudo = el.querySelector('#conteudo');
+  const barra = el.querySelector('.barra-cmd');
   const inp = el.querySelector('#cmd');
+  const bMic = el.querySelector('#bMic');
   const mercadoAtual = () => l.compra?.mercadoId || (aqui && D.mercado(aqui) ? aqui : null) || l.mercadoId || D.ajuste('ultimoMercado');
 
   // ---------------------------------------------------------------- Desenho
+  const itensTxt = (n) => `${n} ${n === 1 ? 'item' : 'itens'}`;
+  /** Nome de quem está fazendo a compra, se for outra pessoa. */
+  const compraDeOutro = () => { const eu = G.primeiroNome(); return l.compra?.por && eu && l.compra.por !== eu ? l.compra.por : null; };
+
   function desenhar() {
     l = D.lista(listaId);
     if (!l) { ir('#/listas'); return; }
@@ -58,39 +74,76 @@ export default function telaLista(el, listaId) {
     const itens = D.itensOrdenados(listaId, mId);
     const pend = itens.filter(i => !i.pego);
     const pegos = itens.filter(i => i.pego).sort((a, b) => (b.pegoEm || 0) - (a.pegoEm || 0));
+    const carrinho = pegos.filter(D.noCarrinho), antes = pegos.filter(i => !D.noCarrinho(i));
     const t = D.totais(listaId, mId);
-    const conf = confianca(D.perfilProprio(mId));
+    if (!pend.some(i => i.id === aberto)) aberto = null;
 
-    el.querySelector('#tit').innerHTML = `<h2>${esc(l.nome)}</h2><small>${l.compartilhada ? `${ic('users')} compartilhada · ` : ''}${pend.length} para pegar</small>`;
+    const bMerc = el.querySelector('#bMercado');
+    bMerc.innerHTML = `<h2>${esc(l.nome)}${l.compartilhada ? ic('users') : ''}</h2><small>${ic(merc && !l.compra && mId === aqui ? 'pin' : 'store')}<span>${merc ? esc(merc.nome) : 'Escolher mercado'}</span>${ic('down')}</small>`;
+    bMerc.setAttribute('aria-label', `${l.nome}${l.compartilhada ? ', lista compartilhada' : ''}. ${merc ? `Mercado: ${merc.nome}. Trocar` : 'Escolher mercado'}`);
+    el.querySelector('#faixa').innerHTML = faixaHtml(pend, carrinho, t);
 
-    const eu = G.primeiroNome();
-    const compraOutra = l.compra && l.compra.por && eu && l.compra.por !== eu;
     conteudo.innerHTML = `
-      <div class="faixa">
-        <button class="chip" id="bMercado">${ic(merc && !l.compra && mId === aqui ? 'pin' : 'store')}${merc ? esc(merc.nome) : 'Escolher mercado'} ${ic('down')}</button>
-        <span class="dica">${ic('route')}${esc(merc ? conf.texto : 'Ordem padrão de supermercado')}</span>
-      </div>
-      ${l.compra ? `<div class="compra-ativa"><span class="tx"><b>${compraOutra ? `${esc(l.compra.por)} está no mercado` : 'Comprando agora'}</b><small>${merc ? esc(merc.nome) + ' · ' : ''}desde ${new Date(l.compra.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</small></span>
-        <button class="btn peq" id="bFim">Finalizar</button></div>`
-        : itens.length ? `<button class="btn full" id="bComecar" style="margin-bottom:12px">${ic('cart')}Começar compra</button>` : ''}
-      ${itens.length ? `<div class="totais"><div><small>Previsto${t.semPreco ? ` (${t.semPreco} sem preço)` : ''}</small><b>${money(t.previsto)}</b></div><div><small>No carrinho</small><b>${money(t.carrinho)}</b></div></div>` : ''}
-      ${sugestoesHtml()}
-      <div id="pend">${pend.length ? gruposHtml(pend, mId) : itens.length ? `<div class="vazio"><p><b>Tudo pego</b></p><p class="small">${l.compra ? 'Toque em Finalizar quando passar no caixa.' : 'Desmarque um item para comprar de novo.'}</p></div>` : vazioHtml()}</div>
-      ${pegos.length ? `<div class="secao"><span>Itens pegos · ${pegos.length}</span></div>
-        <div class="itens">${pegos.map(i => itemHtml(i, mId)).join('')}</div>` : ''}`;
+      <div id="pend">${pend.length ? gruposHtml(pend, mId)
+        : l.compra ? `<p class="pronto"><b>Tudo pego</b> Finalize quando passar no caixa.</p>`
+        : antes.length ? '' : vazioHtml()}</div>
+      ${carrinho.length ? `<div class="grupo">No carrinho</div><div class="itens">${carrinho.map(i => itemHtml(i, mId)).join('')}</div>` : ''}
+      ${antesHtml(antes, mId, pend.length)}`;
+    desenharAcima();
     novos.clear();
     recemPego = null;
   }
 
-  function vazioHtml() {
-    return `<div class="vazio"><img src="icons/logo-marca.png" alt=""><p><b>Lista vazia</b></p>
-      <p class="small">Toque no microfone e fale, por exemplo:<br><i>"adiciona 2 leites, pão e sabão em pó"</i></p></div>`;
+  /** Uma linha só: quanto vai dar e o próximo passo. Durante a compra, fica à vista enquanto a lista rola. */
+  function faixaHtml(pend, carrinho, t) {
+    const n = pend.length + carrinho.length;
+    if (l.compra) {
+      const outro = compraDeOutro();
+      return `<div class="faixa"><button class="resumo" id="bResumo"><b>${money(t.carrinho)}</b>
+          <small>${outro ? `${esc(outro)} no mercado · ` : ''}${carrinho.length} de ${n}${pend.length && t.previsto ? ` · previsto ${money(t.previsto)}` : ''}</small></button>
+        ${pend.length || !n ? `<button class="btn sec peq" id="bFim">Finalizar</button>` : ''}</div>
+        <div class="andamento"><i style="transform:scaleX(${n ? carrinho.length / n : 0})"></i></div>`;
+    }
+    if (!pend.length) return '';
+    return `<div class="faixa"><div class="resumo"><b>${itensTxt(pend.length)}</b>${t.previsto ? `<small>previsto ${money(t.previsto)}</small>` : ''}</div>
+      <button class="btn sec peq" id="bComecar">Começar compra</button></div>`;
   }
 
-  function sugestoesHtml() {
-    const s = D.sugestoes(listaId, 10);
-    if (!s.length) return '';
-    return `<div class="sugestoes">${s.map(x => `<button class="chip" data-sug="${esc(x.nome)}">${ic('plus')}${esc(x.nome)}</button>`).join('')}</div>`;
+  /** Em cima do campo, perto do polegar: sugestões ao montar a lista, Finalizar quando está tudo pego. */
+  function desenharAcima() {
+    const alvo = el.querySelector('#acima');
+    const texto = inp.value.trim();
+    const itens = D.itensDa(listaId), faltam = itens.filter(i => !i.pego);
+    let html = '';
+    if (texto) {
+      html = completar(texto, { conhecidos: D.produtosConhecidos(), naLista: faltam.map(i => i.nome) })
+        .map(x => `<button class="chip" data-frase="${esc(x.frase)}">${ic('plus')}${esc(x.nome)}</button>`).join('');
+    } else if (l.compra && itens.some(D.noCarrinho) && !faltam.length) {
+      html = `<button class="btn full" id="bFim">Finalizar compra</button>`;
+    } else if (!l.compra || document.activeElement === inp) {
+      // O que já aparece em "Comprados antes", logo acima, não se repete aqui.
+      const jaVistos = new Set(antesNaTela.map(i => i.chave));
+      html = D.sugestoes(listaId, 20).filter(x => !jaVistos.has(x.chave)).slice(0, 10).map(x => `<button class="chip" data-sug="${esc(x.nome)}">${ic('plus')}${esc(x.nome)}</button>`).join('');
+    }
+    if (alvo.innerHTML !== html) { alvo.innerHTML = html; alvo.scrollLeft = 0; }
+    bMic.innerHTML = ic(texto ? 'plus' : 'mic');
+    bMic.setAttribute('aria-label', texto ? 'Adicionar' : 'Falar');
+    document.documentElement.style.setProperty('--barra', barra.offsetHeight + 'px'); // o aviso aparece logo acima
+  }
+
+  /** O que já foi comprado em outras vezes: um toque põe na lista de novo. */
+  function antesHtml(antes, mId, faltam) {
+    const ver = verAntes ?? !l.compra;
+    const lista = !ver ? [] : todosAntes ? antes : antes.slice(0, 15);
+    antesNaTela = lista;
+    if (!antes.length) return '';
+    return `<button class="grupo abre ${ver ? 'on' : ''}" id="bAntes" aria-expanded="${ver}"><span>${l.compra || faltam ? 'Comprados antes' : 'Toque no que vai comprar de novo'}</span>${ic('down')}</button>
+      ${ver ? `<div class="itens">${lista.map(i => itemHtml(i, mId)).join('')}</div>${antes.length > lista.length ? `<button class="link" id="bTodosAntes">Ver todos (${antes.length})</button>` : ''}` : ''}`;
+  }
+
+  function vazioHtml() {
+    return `<div class="vazio"><b>O que está faltando em casa?</b>
+      <p>Toque no microfone e fale tudo de uma vez: "2 leites, pão e sabão em pó".</p></div>`;
   }
 
   function gruposHtml(pend, mId) {
@@ -109,46 +162,81 @@ export default function telaLista(el, listaId) {
   }
 
   function itemHtml(it, mId) {
+    const outraVez = it.pego && !D.noCarrinho(it);
     const prev = D.valorPrevisto(it, mId);
-    const ult = D.ultimoPreco(it.chave, mId);
-    let tendencia = '';
-    const comparar = ult?.porKg ? precoPorKg(it) : it.porKg || precoDoPacote(it) ? null : it.preco;
-    if (comparar > 0 && ult?.preco > 0 && Math.abs(comparar - ult.preco) >= 0.01) {
-      const p = Math.round((comparar / ult.preco - 1) * 100);
-      if (p) tendencia = `<span class="${p > 0 ? 'subiu' : 'desceu'}">${p > 0 ? '▲' : '▼'} ${Math.abs(p)}%</span>`;
-    }
+    const p = D.variacaoPreco(it, mId);
+    const tendencia = p ? `<span class="${p > 0 ? 'subiu' : 'desceu'}">${p > 0 ? '▲' : '▼'} ${Math.abs(p)}%</span>` : '';
     const q = qtdTxt(it.qtd, it.unidade);
     const sub = [
       it.por && l.compartilhada && it.por !== G.primeiroNome() ? `por ${esc(it.por)}` : '',
       it.pego && it.pegoPor && l.compartilhada && it.pegoPor !== G.primeiroNome() ? `pego por ${esc(it.pegoPor)}` : '',
       it.pacotes?.length > 1 ? esc(it.pacotes.map(p => qtdTxt(p.qtd, p.unidade) || '1×').join(' + ')) : '',
       it.nota ? esc(it.nota) : '',
+      !it.pego && prev ? `${it.preco > 0 ? '' : '~'}${money(prev)}` : '',
       tendencia,
     ].filter(Boolean).join(' · ');
-    const preco = it.preco > 0
-      ? `<span class="preco">${money(valorDe(it))}${(it.qtd > 1 && !precoDoPacote(it)) || it.porKg ? `<small>${money(it.preco)}${it.porKg ? '/kg' : ' un'}</small>` : it.pacotes && precoPorKg(it) ? `<small>${money(precoPorKg(it))}/kg</small>` : ''}</span>`
-      : prev ? `<span class="preco previsto">~${money(prev)}</span>` : '';
-    return `<div class="item ${it.pego ? 'pego' : ''} ${novos.has(it.id) ? 'novo' : ''} ${recemPego === it.id ? 'recem' : ''}" data-id="${it.id}">
-      <span class="marcador">${ic('check')}</span>
-      <span class="nome"><b>${q ? `<span class="q">${esc(q)}</span> ` : ''}${esc(it.nome)}</b>${sub ? `<small>${sub}</small>` : ''}</span>
-      ${preco}
-      <button class="mais" data-editar="${it.id}" aria-label="Editar">${ic('edit')}</button>
-    </div>`;
+    const estado = outraVez ? 'antes' : it.pego ? 'pego' : '';
+    return `<div class="item ${estado} ${novos.has(it.id) ? 'novo' : ''} ${recemPego === it.id ? 'recem' : ''}" data-id="${it.id}">
+      <button class="it" ${outraVez ? `aria-label="Pôr ${esc(it.nome)} na lista"` : `aria-pressed="${!!it.pego}"`}><span class="marcador">${ic(outraVez ? 'plus' : 'check')}</span>
+        <span class="nome"><b>${it.pego && !outraVez && q ? `<span class="q">${esc(q)}</span> ` : ''}${esc(it.nome)}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>
+      ${it.pego ? precoHtml(it, outraVez) : `<button class="pilula ${q ? 'on' : ''}" data-qtd="${it.id}" aria-expanded="${aberto === it.id}" aria-label="${esc(it.nome)}: ${esc(q || '1')}. Mudar">${esc(q || '1×')}</button>`}
+    </div>${aberto === it.id ? ajusteHtml(it, q) : ''}`;
+  }
+
+  /** À direita do item pego: o preço (toque corrige) ou o convite para pôr o preço que faltou. */
+  function precoHtml(it, outraVez) {
+    if (!(it.preco > 0)) return outraVez ? `<button class="preco" data-editar="${it.id}" aria-label="Editar ${esc(it.nome)}">${ic('more')}</button>`
+      : `<button class="preco falta" data-preco="${it.id}">Pôr preço</button>`;
+    const cada = (it.qtd > 1 && !precoDoPacote(it)) || it.porKg ? money(it.preco) + (it.porKg ? '/kg' : ' un') : it.pacotes && precoPorKg(it) ? money(precoPorKg(it)) + '/kg' : '';
+    return `<button class="preco" data-editar="${it.id}" aria-label="${esc(it.nome)}: ${money(valorDe(it))}. Corrigir">${money(valorDe(it))}${cada ? `<small>${cada}</small>` : ''}</button>`;
+  }
+
+  function ajusteHtml(it, q) {
+    const menos = mudarQtd(it, -1);
+    return `<div class="ajuste"><div class="qtd"><button data-soma="-1" aria-label="${menos ? 'Diminuir' : `Tirar ${esc(it.nome)} da lista`}">${ic(menos ? 'minus' : 'trash')}</button>
+        <output>${esc(q.replace('×', '') || '1')}</output><button data-soma="1" aria-label="Aumentar">${ic('plus')}</button></div>
+      <button class="link" data-editar="${it.id}">Editar</button></div>`;
   }
 
   // ---------------------------------------------------------------- Toques
-  conteudo.addEventListener('click', async (e) => {
-    const ed = e.target.closest('[data-editar]');
-    if (ed) { editarItem(ed.dataset.editar); return; }
+  tela.addEventListener('click', (e) => {
+    const b = e.target.closest('button,a'), d = b?.dataset || {};
+    if (d.editar) { editarItem(d.editar); return; }
+    if (d.preco) { perguntarPreco(d.preco); return; }
+    if (d.qtd) { aberto = aberto === d.qtd ? null : d.qtd; vibrar(8); desenhar(); return; }
+    if (d.soma) { somar(aberto, Number(d.soma)); return; }
     const row = e.target.closest('.item');
     if (row) { alternar(row.dataset.id); return; }
-    const sug = e.target.closest('[data-sug]');
-    if (sug) { const f = D.adicionarItens(listaId, [{ nome: sug.dataset.sug, qtd: 1 }]); f.forEach(x => novos.add(x.id)); vibrar(); perguntarPesos(f); return; }
-    const id = e.target.closest('button,a')?.id;
-    if (id === 'bMercado') escolherMercado();
-    if (id === 'bComecar') comecar();
-    if (id === 'bFim') finalizar();
+    if (b?.id === 'bMercado') escolherMercado();
+    if (b?.id === 'bComecar') comecar();
+    if (b?.id === 'bFim') finalizar();
+    if (b?.id === 'bResumo') verResumo();
+    if (b?.id === 'bAntes') { verAntes = !(verAntes ?? !l.compra); desenhar(); }
+    if (b?.id === 'bTodosAntes') { todosAntes = true; desenhar(); }
   });
+  const acima = el.querySelector('#acima');
+  acima.addEventListener('mousedown', (e) => e.preventDefault()); // o teclado continua aberto
+  acima.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.id === 'bFim') { finalizar(); return; }
+    if (b.dataset.frase) { inp.value = ''; executar(b.dataset.frase); desenharAcima(); return; }
+    const f = D.adicionarItens(listaId, [{ nome: b.dataset.sug, qtd: 1 }]);
+    f.forEach(x => novos.add(x.id)); vibrar(); perguntarPesos(f);
+  });
+
+  function somar(id, sinal) {
+    const it = D.item(id);
+    if (!it) return;
+    const qtd = mudarQtd(it, sinal);
+    vibrar(8);
+    if (qtd) D.atualizarItem(id, { qtd }); else tirar(it);
+  }
+  function tirar(it) {
+    const antes = { ...it };
+    D.removerItem(it.id);
+    toast(`${it.nome} saiu da lista`, { acao: 'Desfazer', aoAgir: () => D.restaurarItem(antes) });
+  }
 
   function alternar(id) {
     const it = D.item(id);
@@ -156,9 +244,26 @@ export default function telaLista(el, listaId) {
     vibrar(it.pego ? 8 : 18);
     ultimoTocado = id;
     recemPego = it.pego ? null : id;
-    if (it.pego) { D.marcar(id, false); return; }
+    if (it.pego) {
+      const antes = { ...it }, deNovo = !D.noCarrinho(it);
+      if (deNovo) novos.add(id);
+      D.marcar(id, false);
+      if (deNovo) toast(`${it.nome} voltou para a lista`, { acao: 'Desfazer', aoAgir: () => D.restaurarItem(antes) });
+      return;
+    }
     pegar(id);
     perguntarPreco(id);
+  }
+
+  /** Detalhes da compra aberta, que não precisam ficar na tela o tempo todo. */
+  function verResumo() {
+    const t = D.totais(listaId, mercadoAtual()), outro = compraDeOutro();
+    const linha = (nome, valor) => `<div class="linha-val"><span class="tx">${nome}</span><span class="val">${valor}</span></div>`;
+    folha(`<h2>${outro ? `${esc(outro)} está no mercado` : 'Sua compra'}</h2>
+      ${linha('No carrinho', money(t.carrinho))}${linha('Previsto para tudo', money(t.previsto))}
+      ${t.semPreco ? linha('Sem preço ainda', itensTxt(t.semPreco)) : ''}
+      ${linha('Começou às', new Date(l.compra.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))}
+      <div class="botoes"><button class="btn sec" data-fechar>Fechar</button></div>`);
   }
 
   /**
@@ -197,18 +302,17 @@ export default function telaLista(el, listaId) {
     let daBalanca = null; // pacote lido da etiqueta da balança que está nos campos
     let aPeso = ehPeso(it.unidade) || vendidoAPeso(it.nome) && !it.unidade && (it.qtd || 1) === 1;
     const porKg = !continuar && (it.porKg || (ult ? ult.porKg : aPeso && vendidoAPeso(it.nome)));
-    const { el: f, fechar } = folha(`<h2>${esc(it.nome)}</h2>
+    const { el: f, fechar } = folha(`<div class="cab-item"><h2>${esc(it.nome)}</h2>
+        <div class="qtd" id="qQtdBox"><button id="qMenos" aria-label="Diminuir">${ic('minus')}</button><output id="qN"></output><button id="qMais" aria-label="Aumentar">${ic('plus')}</button></div></div>
       <div id="qPacotes"></div>
-      <p class="muted" id="qPergunta" style="margin-top:0"></p>
-      <div class="linha2"><input class="campo" id="qV" inputmode="decimal" placeholder="R$ 0,00" autocomplete="off">
-        <button class="btn sec" id="qFoto" style="flex:0 0 auto">${ic('camera')}Foto</button></div>
-      ${ult ? `<div class="cats"><button id="qUlt">Mesmo da última vez: ${money(ult.preco)}${ult.porKg ? '/kg' : ''}</button></div>` : ''}
-      <label class="check-linha"><input type="checkbox" id="qKg" ${porKg ? 'checked' : ''}> Preço por kg (vendido a peso)</label>
+      <label class="rot" id="qPergunta" for="qV"></label>
+      <div class="linha2"><input class="campo valor" id="qV" inputmode="decimal" placeholder="0,00" autocomplete="off">
+        <button class="btn sec" id="qFoto">${ic('camera')}Foto</button></div>
       <div id="qPesoBox"><label class="rot" for="qP">Peso</label><input class="campo" id="qP" placeholder="Ex.: 400 g" autocomplete="off" value="${ehPeso(it.unidade) && !continuar ? esc(qtdTxt(it.qtd, it.unidade)) : ''}"></div>
-      <div class="qtd" id="qQtdBox"><span>Quantidade</span>
-        <button id="qMenos" aria-label="Diminuir">−</button><output id="qN"></output><button id="qMais" aria-label="Aumentar">${ic('plus')}</button></div>
-      <p class="small muted" id="qTotal" style="margin-top:10px"></p>
-      <button class="btn sec full" id="qOutro" style="margin-top:12px">${ic('plus')}<span></span></button>
+      <div class="cats">${ult ? `<button id="qUlt">Igual à última: ${money(ult.preco)}${ult.porKg ? '/kg' : ''}</button>` : ''}
+        <label class="ficha"><input type="checkbox" id="qKg" ${porKg ? 'checked' : ''}>Por kg</label>
+        <button id="qOutro">${ic('plus')}<span></span></button></div>
+      <p class="small muted" id="qTotal"></p>
       <div class="botoes"><button class="btn sec" data-fechar>${continuar ? 'Cancelar' : 'Pular'}</button><button class="btn" id="qOk">Salvar</button></div>`, { aoFechar: guardar });
     const campo = f.querySelector('#qV'), kg = f.querySelector('#qKg'), peso = f.querySelector('#qP');
     setTimeout(() => campo.focus(), 250);
@@ -229,13 +333,13 @@ export default function telaLista(el, listaId) {
     function desenharFolha() {
       const preco = paraValor(campo.value), q = quanto(), a = atual();
       const todos = a ? [...pacotes, a] : pacotes;
-      f.querySelector('#qPacotes').innerHTML = pacotes.length ? `<div class="cats" style="margin:0 0 14px">${pacotes.map((p, i) => `<button data-tirar="${i}" aria-label="Tirar ${esc(pacoteTxt(p))}">${esc(pacoteTxt(p))} ✕</button>`).join('')}</div>` : '';
+      f.querySelector('#qPacotes').innerHTML = pacotes.length ? `<div class="cats">${pacotes.map((p, i) => `<button data-tirar="${i}" aria-label="Tirar ${esc(pacoteTxt(p))}">${esc(pacoteTxt(p))} ✕</button>`).join('')}</div>` : '';
       f.querySelectorAll('[data-tirar]').forEach(b => b.onclick = () => { pacotes = pacotes.filter((_, i) => i !== +b.dataset.tirar); desenharFolha(); });
       f.querySelector('#qPergunta').textContent = pacotes.length ? 'E o outro, quanto custou?' : `Quanto custou${!comPeso() && qtd > 1 ? ' cada um' : ''}?`;
       f.querySelector('#qPesoBox').style.display = comPeso() ? '' : 'none';
       f.querySelector('#qQtdBox').style.display = comPeso() ? 'none' : '';
       f.querySelector('#qN').textContent = qtdTxt(qtd, it.unidade).replace('×', '') || '1';
-      f.querySelector('#qOutro span').textContent = comPeso() ? 'Outro pacote' : 'Outro com preço diferente';
+      f.querySelector('#qOutro span').textContent = comPeso() ? 'Outro pacote' : 'Outro preço';
       f.querySelector('#qTotal').textContent = todos.length > 1 ? `Tudo junto: ${pacoteTxt({ ...somarPacotes(todos), total: somarPacotes(todos).preco })}`
         : kg.checked && preco ? (a ? `${qtdTxt(q.qtd, q.unidade)} a ${money(preco)}/kg = ${money(a.total)}` : 'Com o peso, o Zupi calcula o total.')
         : a && !comPeso() && qtd > 1 ? `${qtdTxt(qtd)} ${money(preco)} = ${money(a.total)}` : '';
@@ -247,7 +351,10 @@ export default function telaLista(el, listaId) {
     kg.addEventListener('change', desenharFolha);
 
     const usar = (preco, k) => { campo.value = preco.toFixed(2).replace('.', ','); kg.checked = !!k; desenharFolha(); };
-    f.querySelector('#qUlt')?.addEventListener('click', () => usar(ult.preco, ult.porKg));
+    f.querySelector('#qUlt')?.addEventListener('click', () => {
+      usar(ult.preco, ult.porKg);
+      if (atual()) salvar(); else peso.focus(); // por kg, ainda falta o peso
+    });
     f.querySelector('#qFoto').onclick = async () => {
       const r = await fotografarEtiqueta();
       if (!r?.preco) return;
@@ -392,13 +499,12 @@ export default function telaLista(el, listaId) {
 
   async function finalizar() {
     const itens = D.itensDa(listaId);
-    const pegos = itens.filter(i => i.pego);
-    const faltam = itens.length - pegos.length;
+    const pegos = itens.filter(D.noCarrinho);
+    const faltam = itens.filter(i => !i.pego).length;
     const t = D.totais(listaId, mercadoAtual());
     const { el: f, fechar } = folha(`<h2>Terminar a compra</h2>
-      <p class="muted">${pegos.length} ${pegos.length === 1 ? 'item pego' : 'itens pegos'} · ${money(t.carrinho)} no carrinho${faltam ? ` · ${faltam} não ${faltam === 1 ? 'pego fica' : 'pegos ficam'} na lista` : ''}</p>
-      <p class="small muted" style="margin-top:8px">Os itens pegos continuam na lista, na parte de baixo. Para comprar de novo, é só desmarcar.</p>
-      <div class="opcoes" style="margin-top:14px">
+      <p class="muted">${itensTxt(pegos.length)} · ${money(t.carrinho)}${faltam ? `. ${faltam === 1 ? 'Falta 1, que fica' : `Faltam ${faltam}, que ficam`} na lista.` : ''}</p>
+      <div class="opcoes">
         <button class="opcao" id="bNota"><span class="op-ic">${ic('receipt')}</span><span class="op-tx"><b>Conferir com a nota fiscal</b><small>Tire uma foto do cupom: o Zupi aponta cobranças erradas</small></span></button>
         <button class="opcao" id="bSem"><span class="op-ic">${ic('check')}</span><span class="op-tx"><b>Terminar sem conferir</b></span></button>
         <button class="opcao" id="bCancelar"><span class="op-ic">${ic('undo')}</span><span class="op-tx"><b>Cancelar a compra</b><small>Não guarda nada no histórico</small></span></button>
@@ -418,26 +524,31 @@ export default function telaLista(el, listaId) {
     const it = D.item(id);
     if (!it) return;
     const hist = D.historicoPrecos(it.chave).slice(-5).reverse();
-    const { el: f, fechar } = folha(`<h2>Editar item</h2>
-      <label class="rot">Nome</label><input class="campo" id="eNome" value="${esc(it.nome)}" autocapitalize="sentences">
+    const { el: f, fechar } = folha(`<label class="rot" for="eNome">Nome</label><input class="campo" id="eNome" value="${esc(it.nome)}" autocapitalize="sentences">
       <div class="linha2">
-        <div><label class="rot">Quantidade</label><input class="campo" id="eQtd" inputmode="decimal" value="${String(it.qtd || 1).replace('.', ',')}"></div>
-        <div><label class="rot">Unidade</label><select class="campo" id="eUn">${['', 'un', 'kg', 'g', 'L', 'ml', 'pct', 'cx', 'dz', 'lata', 'garrafa', 'fardo', 'bandeja'].map(u => `<option value="${u}" ${(it.unidade || '') === u ? 'selected' : ''}>${u || '—'}</option>`).join('')}</select></div>
+        <div><label class="rot" for="eQtd">Quantidade</label><div class="qtd campo-qtd"><button data-passo="-1" aria-label="Diminuir">${ic('minus')}</button><input id="eQtd" inputmode="decimal" value="${String(it.qtd || 1).replace('.', ',')}"><button data-passo="1" aria-label="Aumentar">${ic('plus')}</button></div></div>
+        <div class="un"><label class="rot" for="eUn">Unidade</label><select class="campo" id="eUn">${['', 'un', 'kg', 'g', 'L', 'ml', 'pct', 'cx', 'dz', 'lata', 'garrafa', 'fardo', 'bandeja', ...(it.unidade === 'vidro' ? ['vidro'] : [])].map(u => `<option value="${u}" ${(it.unidade || '') === u ? 'selected' : ''}>${u || '—'}</option>`).join('')}</select></div>
       </div>
-      <label class="rot">Preço ${it.porKg ? 'por kg' : precoDoPacote(it) ? 'total' : 'unitário'}</label>
-      <div class="linha2"><input class="campo" id="ePreco" inputmode="decimal" placeholder="R$ 0,00" value="${it.preco ? String(it.preco.toFixed(2)).replace('.', ',') : ''}">
-        <button class="btn sec" id="eFoto" style="flex:0 0 auto">${ic('camera')}Etiqueta</button></div>
-      <label class="check-linha"><input type="checkbox" id="eKg" ${it.porKg ? 'checked' : ''}> Preço por kg (vendido a peso)</label>
-      ${it.preco > 0 ? `<button class="btn sec full" id="eOutro" style="margin-top:12px">${ic('plus')}${ehPeso(it.unidade) || vendidoAPeso(it.nome) ? 'Outro pacote' : 'Outro com preço diferente'}</button>` : ''}
-      ${it.pacotes?.length > 1 ? `<p class="small muted" style="margin-top:8px">${esc(it.pacotes.map(pacoteTxt).join('  +  '))}</p>` : ''}
-      ${hist.length ? `<p class="small muted" style="margin-top:8px">${ic('trend')} Últimos preços: ${hist.map(h => `${money(h.preco)} <span style="opacity:.7">(${new Date(h.data).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}${h.mercadoId && D.mercado(h.mercadoId) ? ' · ' + esc(D.mercado(h.mercadoId).nome) : ''})</span>`).join(', ')}</p>` : ''}
-      <label class="rot">Observação</label><input class="campo" id="eNota" value="${esc(it.nota || '')}" placeholder="Ex.: marca Ypê, o maior">
-      <label class="rot">Corredor (o Zupi lembra para as próximas vezes)</label>
-      <div class="cats">${CATEGORIAS.map(c => `<button data-cat="${c.id}" class="${c.id === it.categoria ? 'on' : ''}">${esc(c.nome)}</button>`).join('')}</div>
+      <label class="rot" for="ePreco">Preço ${it.porKg ? 'por kg' : precoDoPacote(it) ? 'total' : 'de cada um'}</label>
+      <div class="linha2"><input class="campo" id="ePreco" inputmode="decimal" placeholder="0,00" value="${it.preco ? String(it.preco.toFixed(2)).replace('.', ',') : ''}">
+        <button class="btn sec" id="eFoto">${ic('camera')}Foto</button></div>
+      <div class="cats"><label class="ficha"><input type="checkbox" id="eKg" ${it.porKg ? 'checked' : ''}>Preço por kg</label>
+        ${it.preco > 0 ? `<button id="eOutro">${ic('plus')}${ehPeso(it.unidade) || vendidoAPeso(it.nome) ? 'Outro pacote' : 'Outro preço'}</button>` : ''}</div>
+      ${it.pacotes?.length > 1 ? `<p class="small muted">${esc(it.pacotes.map(pacoteTxt).join('  +  '))}</p>` : ''}
+      ${hist.length ? `<p class="small muted">Já custou ${hist.slice(0, 3).map(h => `${money(h.preco)} (${new Date(h.data).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}${h.mercadoId && D.mercado(h.mercadoId) ? ', ' + esc(D.mercado(h.mercadoId).nome) : ''})`).join('; ')}</p>` : ''}
+      <label class="rot" for="eNota">Observação</label><input class="campo" id="eNota" value="${esc(it.nota || '')}" placeholder="Ex.: marca Ypê, o maior">
+      <details class="corredor"><summary>Corredor<b id="eCat">${esc(CAT[it.categoria]?.nome || 'Outros')}</b></summary>
+        <div class="cats">${CATEGORIAS.map(c => `<button data-cat="${c.id}" class="${c.id === it.categoria ? 'on' : ''}">${esc(c.nome)}</button>`).join('')}</div>
+        <p class="small muted">O Zupi lembra para as próximas vezes.</p></details>
       <div class="botoes"><button class="btn sec" id="eApagar">${ic('trash')}Apagar</button><button class="btn" id="eSalvar">Salvar</button></div>`);
     let cat = it.categoria;
-    f.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; f.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('on', x === b)); });
-    f.querySelector('#eApagar').onclick = () => { fechar(); D.removerItem(id); toast(`${it.nome} apagado`, { acao: 'Desfazer', aoAgir: () => D.adicionarItens(listaId, [it]) }); };
+    f.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; f.querySelector('#eCat').textContent = b.textContent; f.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('on', x === b)); });
+    f.querySelectorAll('[data-passo]').forEach(b => b.onclick = () => {
+      const c = f.querySelector('#eQtd');
+      const n = mudarQtd({ qtd: Number(c.value.replace(',', '.')) || 1, unidade: f.querySelector('#eUn').value }, Number(b.dataset.passo));
+      if (n) { c.value = String(n).replace('.', ','); vibrar(8); }
+    });
+    f.querySelector('#eApagar').onclick = () => { fechar(); tirar(it); };
     f.querySelector('#eOutro')?.addEventListener('click', () => { fechar(); perguntarPreco(id, { continuar: true }); });
     f.querySelector('#eFoto').onclick = async () => {
       const r = await fotografarEtiqueta();
@@ -482,10 +593,10 @@ export default function telaLista(el, listaId) {
         ${etq?.atacado ? `<p class="small"><span class="selo">a partir de ${etq.atacado.min} un: ${money(etq.atacado.preco)}</span></p>` : ''}
         ${etq?.clube ? `<p class="small muted">A etiqueta fala de preço de clube/cartão: confira qual vale para você.</p>` : ''}
         ${bal.length ? `<p class="small"><span class="selo">Balança</span> ${esc(bal.map(p => pacoteTxt(p) + (p.porKg ? ` (${money(p.porKg)}/kg)` : '')).join(' e '))}</p>` : ''}
-        <label class="rot">Preço ${etq?.porKg ? 'por kg' : bal.length > 1 ? 'dos ' + bal.length + ' pacotes' : ''}</label>
-        <input class="campo" id="pV" ${bal.length > 1 ? 'readonly' : ''} inputmode="decimal" value="${etq ? valor.toFixed(2).replace('.', ',') : ''}" placeholder="R$ 0,00">
-        ${alt.length ? `<div class="cats">${alt.map(v => `<button data-v="${v}">${money(v)}</button>`).join('')}</div>` : ''}
-        <label class="check-linha" ${bal.length ? 'style="display:none"' : ''}><input type="checkbox" id="pKg" ${etq?.porKg ? 'checked' : ''}> Preço por kg</label>
+        <label class="rot" for="pV">Preço ${etq?.porKg ? 'por kg' : bal.length > 1 ? 'dos ' + bal.length + ' pacotes' : ''}</label>
+        <input class="campo valor" id="pV" ${bal.length > 1 ? 'readonly' : ''} inputmode="decimal" value="${etq ? valor.toFixed(2).replace('.', ',') : ''}" placeholder="R$ 0,00">
+        <div class="cats">${alt.map(v => `<button data-v="${v}">${money(v)}</button>`).join('')}
+          <label class="ficha" ${bal.length ? 'style="display:none"' : ''}><input type="checkbox" id="pKg" ${etq?.porKg ? 'checked' : ''}>Preço por kg</label></div>
         <div class="botoes"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="pOk">Usar este preço</button></div>`,
         { aoFechar: (v) => res(v || null) });
       f.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { f.querySelector('#pV').value = Number(b.dataset.v).toFixed(2).replace('.', ','); });
@@ -592,18 +703,22 @@ export default function telaLista(el, listaId) {
     perguntarPesos(semPeso);
   }
 
-  inp.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
+  /** Manda o que está escrito no campo. O teclado continua aberto para o próximo item. */
+  function enviar() {
     const v = inp.value.trim();
     if (!v) return;
-    executar(v);
     inp.value = '';
-  });
+    executar(v);
+    desenharAcima();
+  }
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') enviar(); });
+  for (const ev of ['input', 'focus', 'blur']) inp.addEventListener(ev, desenharAcima);
 
-  const bMic = el.querySelector('#bMic');
   const ouvido = el.querySelector('#ouvido');
   let ouvindo = false;
+  bMic.addEventListener('mousedown', (e) => { if (inp.value.trim()) e.preventDefault(); });
   bMic.onclick = async () => {
+    if (inp.value.trim()) { enviar(); return; }
     if (ouvindo) { parar(); return; }
     if (!vozDisponivel()) { inp.focus(); toast('Toque no microfone do teclado para falar.'); return; }
     ouvindo = true; bMic.classList.add('ouvindo'); vibrar();
@@ -677,5 +792,5 @@ export default function telaLista(el, listaId) {
 
   desenhar();
   reconhecerMercado();
-  return { atualizar: desenhar, sair: () => { document.removeEventListener('visibilitychange', aoVoltar); parar(); G.listaAberta(null); } };
+  return { atualizar: desenhar, sair: () => { document.documentElement.style.removeProperty('--barra'); document.removeEventListener('visibilitychange', aoVoltar); parar(); G.listaAberta(null); } };
 }

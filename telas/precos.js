@@ -1,14 +1,14 @@
 // Histórico de preço por produto (e por mercado).
 import * as D from '../js/dados.js';
-import { ic, esc, money, folha } from '../js/ui.js';
+import { ic, esc, money, folha, dataBR } from '../js/ui.js';
 import { nav } from '../js/comum.js';
 import { normalizar } from '../js/texto.js';
 
 export default function telaPrecos(el) {
   let busca = '';
   el.innerHTML = `<div class="tela">
-    <div class="topo"><div class="tit"><h1>Preços</h1><small>Quanto você pagou em cada produto</small></div></div>
-    <div class="busca">${ic('search')}<input id="q" placeholder="Buscar produto" autocomplete="off"></div>
+    <div class="topo"><div class="tit"><h1>Preços</h1></div></div>
+    <div class="busca">${ic('search')}<input id="q" placeholder="Buscar produto" aria-label="Buscar produto" autocomplete="off"></div>
     <div id="res"></div>
   </div>${nav('precos')}`;
   const res = el.querySelector('#res');
@@ -19,7 +19,7 @@ export default function telaPrecos(el) {
     res.innerHTML = ps.map(p => {
       const v = p.anterior ? Math.round((p.ultimo.preco / p.anterior.preco - 1) * 100) : 0;
       return `<button class="preco-linha" data-k="${esc(p.chave)}"><span class="tx"><b>${esc(p.nome)}</b>
-        <small>${p.n} ${p.n === 1 ? 'registro' : 'registros'} · menor ${money(p.min)} · maior ${money(p.max)}</small></span>
+        <small>${p.min < p.max ? `de ${money(p.min)} a ${money(p.max)}` : dataBR(p.ultimo.data)}</small></span>
         <span style="text-align:right"><b>${money(p.ultimo.preco)}${p.ultimo.porKg ? '/kg' : ''}</b>${v ? `<small class="${v > 0 ? 'subiu' : 'desceu'}" style="display:block">${v > 0 ? '▲' : '▼'} ${Math.abs(v)}%</small>` : ''}</span></button>`;
     }).join('') || `<div class="vazio"><p>${busca ? 'Nada encontrado.' : 'Nenhum preço ainda.'}</p><p class="small">Os preços entram quando você digita, fala ("o arroz custou 25,90") ou fotografa a etiqueta durante a compra.</p></div>`;
     res.querySelectorAll('[data-k]').forEach(b => b.onclick = () => detalhe(b.dataset.k));

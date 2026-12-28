@@ -59,6 +59,8 @@ export function conferenciaHtml(conf) {
   const problemas = r.linhas.filter(x => ['a_mais', 'duplicado', 'quantidade', 'nao_veio'].includes(x.tipo));
   const extras = r.linhas.filter(x => x.tipo === 'nao_marcado');
   const oks = r.linhas.filter(x => x.tipo === 'ok');
+  // Nas listas de "não marcados" e "conferidos", o título da seção já diz o que é: a linha traz só o item e o valor.
+  const curta = (x) => { const nome = x.item?.nome || x.nota?.[0]?.descricao; return nome && x.totalNota != null ? `<div class="achado ${x.tipo}">${ic(ICONE[x.tipo])}<div class="tx">${esc(nome)}</div><span class="val">${money(x.totalNota)}</span></div>` : linha(x); };
   const linha = (x) => `<div class="achado ${x.tipo}">${ic(ICONE[x.tipo])}<div class="tx"><b>${TITULO[x.tipo]}</b><div class="small">${esc(x.texto)}</div></div>${x.diferenca > 0 ? `<span class="val" style="color:var(--erro)">+${money(x.diferenca)}</span>` : ''}</div>`;
   return `
     <div class="resumo-conf">
@@ -70,8 +72,8 @@ export function conferenciaHtml(conf) {
     ${problemas.length ? `<div class="secao">${problemas.length} ${problemas.length === 1 ? 'ponto para olhar' : 'pontos para olhar'}</div>${problemas.map(linha).join('')}`
       : `<div class="ok-tudo">${ic('check')}<div><b>Tudo certo com a nota</b><div class="small muted">Os preços batem com as etiquetas e nada foi cobrado duas vezes.</div></div></div>`}
     ${r.descontos?.length ? `<details><summary>Descontos na nota (${r.descontos.length})</summary>${r.descontos.map(d => `<div class="achado ok">${ic('tag')}<div class="tx small">${esc(d.descricao)}</div><span class="val" style="color:var(--ok)">-${money(d.valor)}</span></div>`).join('')}</details>` : ''}
-    ${extras.length ? `<details><summary>Na nota, mas não marcados (${extras.length})</summary>${extras.map(linha).join('')}</details>` : ''}
-    ${oks.length ? `<details><summary>Conferidos (${oks.length})</summary>${oks.map(linha).join('')}</details>` : ''}
+    ${extras.length ? `<details><summary>Na nota, mas não marcados (${extras.length})</summary>${extras.map(curta).join('')}</details>` : ''}
+    ${oks.length ? `<details><summary>Conferidos (${oks.length})</summary>${oks.map(curta).join('')}</details>` : ''}
     ${conf.qr ? `<p class="small muted" style="margin-top:12px">${ic('receipt')} Chave da NFC-e: ${esc(conf.qr.chave.replace(/(\d{4})/g, '$1 ').trim())}${conf.qr.url ? ` · <a href="${esc(conf.qr.url)}" target="_blank" rel="noopener">ver a nota no site da Sefaz</a>` : ''}</p>` : ''}
     <p class="small muted">A leitura da foto pode errar. Na dúvida, confira o item no cupom antes de reclamar no caixa.</p>`;
 }

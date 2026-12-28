@@ -77,10 +77,19 @@ async function iniciar() {
   if (retorno?.erro) toast('O Google não autorizou. Tente de novo.');
   // Primeira vez: já começa com uma lista
   if (!D.listas().length && !/^#\/l\//.test(location.hash)) D.criarLista('Mercado');
+  abrirNaCompra();
   window.addEventListener('hashchange', rota);
   rota();
   fecharAbertura();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+/** Com uma compra sua aberta, o app já abre na lista: no mercado, cada toque a menos conta. */
+function abrirNaCompra() {
+  if (!/^#?\/?$/.test(location.hash)) return;
+  const eu = G.primeiroNome();
+  const l = D.listas().find(x => x.compra && (!x.compra.por || !eu || x.compra.por === eu) && Date.now() - x.compra.inicio < 6 * 3600e3);
+  if (l) history.replaceState(null, '', '#/lista/' + l.id);
 }
 
 /** Some com a abertura quando o logo terminar de ser desenhado (e o app estiver pronto). */
