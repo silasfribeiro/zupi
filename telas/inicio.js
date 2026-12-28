@@ -5,14 +5,15 @@ import { ic, esc, money } from '../js/ui.js';
 import { nav, seloSync, ligarSeloSync, ir } from '../js/comum.js';
 import { nomeCategoria } from '../js/categorias.js';
 import { valorDe } from '../js/peso.js';
+import { valores } from '../js/compras.js';
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const chaveMes = (d) => { const x = new Date(d); return x.getFullYear() * 12 + x.getMonth(); };
-const valorCompra = (c) => c.conferencia?.resultado?.aPagar || c.total || 0;
 const pct = (v) => (v * 100).toLocaleString('pt-BR', { maximumFractionDigits: v < 0.1 ? 1 : 0 }) + '%';
 
 /** Gastos das compras por mês, categoria e mercado. Exportado para testes. */
 export function resumir(compras, mesSel, hoje = new Date()) {
+  const quanto = valores(compras), valorCompra = (c) => quanto.get(c); // a mesma nota conta uma vez só
   const porMes = new Map();
   for (const c of compras) porMes.set(chaveMes(c.fim), [...(porMes.get(chaveMes(c.fim)) || []), c]);
   const doMes = porMes.get(mesSel) || [];

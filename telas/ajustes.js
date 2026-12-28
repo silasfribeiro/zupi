@@ -9,7 +9,7 @@ import { tamanhoDicionario } from '../js/categorias.js';
 import { localizacaoDisponivel, localizacaoLigada, definirLocalizacao } from '../js/localizacao.js';
 import { perguntarLugar, guardarLugarComAviso } from './lugar.js';
 
-const VERSAO_APP = '1.1.0';
+const VERSAO_APP = '1.1.1';
 const ehIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const instalado = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || document.referrer.startsWith('android-app://');
 

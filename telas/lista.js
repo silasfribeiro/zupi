@@ -154,16 +154,32 @@ export default function telaLista(el, listaId) {
     const it = D.item(id);
     if (!it) return;
     vibrar(it.pego ? 8 : 18);
-    if (!it.pego && !l.compra) {
-      // Primeiro item pego: começa a compra (é ela que ensina o caminho do mercado).
-      const m = mercadoAtual();
-      D.comecarCompra(listaId, m || null);
-      if (!m) toast('Em qual mercado você está? Assim o Zupi aprende o caminho.', { acao: 'Escolher', aoAgir: escolherMercado });
-    }
     ultimoTocado = id;
     recemPego = it.pego ? null : id;
-    D.marcar(id, !it.pego);
-    if (!it.pego) perguntarPreco(id);
+    if (it.pego) { D.marcar(id, false); return; }
+    pegar(id);
+    perguntarPreco(id);
+  }
+
+  /**
+   * Marca como pego. Sem compra aberta, corrige a que terminou agora há pouco (se for o caso) ou
+   * começa outra: é a compra que ensina o caminho do mercado. Devolve como desfazer.
+   */
+  function pegar(id, { avisar = true } = {}) {
+    const m = mercadoAtual() || null;
+    const terminada = D.compraParaCorrigir(listaId, id, m);
+    if (terminada) {
+      const voltar = D.marcarNaCompra(terminada.id, id);
+      const hora = new Date(terminada.fim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      if (avisar) toast(`Entrou na compra das ${hora}`, { acao: 'É outra compra', ms: 8000, aoAgir: () => { voltar(); D.comecarCompraCom(listaId, id, m); } });
+      return () => { voltar(); D.marcar(id, false); };
+    }
+    if (!D.lista(listaId).compra) {
+      D.comecarCompra(listaId, m);
+      if (!m && avisar) toast('Em qual mercado você está? Assim o Zupi aprende o caminho.', { acao: 'Escolher', aoAgir: escolherMercado });
+    }
+    D.marcar(id, true);
+    return () => D.marcar(id, false);
   }
 
   const pacoteTxt = (p) => [qtdTxt(p.qtd, p.unidade), money(p.total)].filter(Boolean).join(' · ');
@@ -534,22 +550,22 @@ export default function telaLista(el, listaId) {
       }
       case 'marcar': case 'desmarcar': {
         const pego = cmd.acao === 'marcar';
-        const feitos = [], faltou = [];
+        const feitos = [], faltou = [], voltas = [];
         for (const n of cmd.itens) {
           const it = maisParecido(n.nome, itens.filter(i => i.pego !== pego)) || maisParecido(n.nome, itens);
           if (!it) { faltou.push(n); continue; }
-          if (pego && !l.compra) D.comecarCompra(listaId, mercadoAtual() || null);
           if (n.preco || n.unidade || n.qtd > 1) D.atualizarItem(it.id, { ...qtdFalada(n), ...(n.preco ? { preco: n.preco, porKg: !!n.porKg } : {}) });
-          D.marcar(it.id, pego); feitos.push(it); ultimoTocado = it.id;
+          if (pego) voltas.push(pegar(it.id, { avisar: false })); else D.marcar(it.id, false);
+          feitos.push(it); ultimoTocado = it.id;
         }
         if (faltou.length && pego) {
           msg = `${faltou.map(i => i.nome).join(', ')} não ${faltou.length === 1 ? 'está' : 'estão'} na lista.`;
-          toast(msg, { acao: 'Adicionar pego', aoAgir: () => D.adicionarItens(listaId, faltou).forEach(x => D.marcar(x.id, true)) });
+          toast(msg, { acao: 'Adicionar pego', aoAgir: () => D.adicionarItens(listaId, faltou).forEach(x => pegar(x.id)) });
           if (D.ajuste('falar')) falar(msg);
           return;
         }
         msg = `${pego ? 'Pego' : 'Desmarcado'}: ${feitos.map(i => i.nome).join(', ')}`;
-        desfazer = () => feitos.forEach(i => D.marcar(i.id, !pego));
+        desfazer = () => (pego ? voltas.reverse().forEach(v => v()) : feitos.forEach(i => D.marcar(i.id, true)));
         break;
       }
       case 'preco': {
