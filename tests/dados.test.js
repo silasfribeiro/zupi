@@ -114,7 +114,7 @@ test('previsto e carrinho não contam o que foi comprado em outra semana', () =>
   assert.equal(D.noCarrinho(D.item(t.a)), false);
   D.marcar(f.id);
   assert.equal(D.noCarrinho(D.item(f.id)), true);
-  assert.deepEqual(D.totais(t.l, t.m), { previsto: 8, carrinho: 8, semPreco: 0 });
+  assert.deepEqual(D.totais(t.l, t.m), { previsto: 8, carrinho: 8, semPreco: 0, estimado: 0, estimados: 0 });
   D.finalizarCompra(t.l);
 });
 
@@ -167,4 +167,115 @@ test('variação de preço: na compra, depois dela e só com compra anterior', (
   D.comecarCompra(l, m); D.marcar(n.id);
   assert.deepEqual(ver(), certo, 'com outra compra aberta também');
   D.cancelarCompra(l);
+});
+
+test('creme de comida guardado em Higiene é acertado, sem contar como mudança', async () => {
+  const l = D.criarLista('Cremes');
+  const [ric, pele, meu] = D.adicionarItens(l, ['Creme de ricota', 'Creme para as mãos', 'Creme de avelã'].map(nome => ({ nome, qtd: 1 }))).map(i => i.id);
+  D.atualizarItem(meu, { categoria: 'higiene' }); // escolha da pessoa
+  const doc = D.exportarDoc('p');
+  doc.c.itens[ric].categoria = 'higiene';
+  doc.c.itens[ric]._m += 10; // veio de outro celular, na versão antiga
+  const r = D.juntarRemoto('p', doc);
+  assert.equal(D.item(ric).categoria, 'frios');
+  assert.equal(D.item(ric)._m, doc.c.itens[ric]._m);
+  assert.equal(r.precisaEnviar, false);
+  assert.equal(D.item(pele).categoria, 'higiene');
+  assert.equal(D.item(meu).categoria, 'higiene');
+  // A escolha feita em outro aparelho chega junto com o item
+  const outro = D.exportarDoc('p');
+  outro.c.itens.novo = { ...outro.c.itens[ric], id: 'novo', nome: 'Creme de queijo', chave: 'creme de queijo', categoria: 'higiene' };
+  outro.c.categorias['creme de queijo'] = { id: 'creme de queijo', categoria: 'higiene', _m: 1 };
+  D.juntarRemoto('p', outro);
+  assert.equal(D.item('novo').categoria, 'higiene');
+  // Já estava no aparelho quando o app abriu
+  doc.c.compras = { velha: { id: 'velha', _m: 1, itens: [{ nome: 'Creme de ricota', chave: 'creme de ricota', categoria: 'higiene' }] } };
+  kv.set('docs', ['p']); kv.set('doc:p', doc); kv.set('meta:p', {});
+  await D.carregar();
+  assert.equal(D.item(ric).categoria, 'frios');
+  assert.equal(D.compra('velha').itens[0].categoria, 'frios');
+  assert.equal(D.item(meu).categoria, 'higiene');
+});
+
+test('pesado só no caixa: estima, não suja o histórico e aprende com o peso real', () => {
+  const l = D.criarLista('Estimado'), m = D.criarMercado('Estimado');
+  const [b, a] = D.adicionarItens(l, [{ nome: 'Banana', qtd: 10 }, { nome: 'Uva', qtd: 2 }]).map(i => i.id);
+  D.comecarCompra(l, m); passar(5);
+  D.marcar(b); D.atualizarItem(b, { preco: 6.79, porKg: true });
+  D.marcar(a); D.atualizarItem(a, { preco: 15, porKg: true });
+  assert.equal(D.item(b).pesoUn, 140);
+  assert.deepEqual(D.totais(l, m), { previsto: 24.51, carrinho: 24.51, semPreco: 0, estimado: 24.51, estimados: 2 });
+  assert.equal(D.ultimoPeso('banana'), null);
+  const c = D.finalizarCompra(l);
+  assert.equal(D.compra(c).total, 24.51);
+  const h = D.historicoPrecos('banana').at(-1);
+  assert.deepEqual([h.preco, h.porKg, h.kg], [6.79, true, undefined], 'só o preço por kg, que é real');
+  // A nota chega
+  const nota = { itens: [{ descricao: 'BANANA NANICA KG', qtd: 1.5, unit: 6.79, total: 10.19, unidade: 'kg', codigo: null }, { descricao: 'PROD 77', qtd: 0.8, unit: 15, total: 12, unidade: 'kg', codigo: null }], total: 22.19, aPagar: 22.19, descontos: [], descontoTotal: 0 };
+  D.salvarConferencia(c, { em: agora, nota, resultado: null, qr: null, texto: '' });
+  assert.equal(D.compra(c).total, 22.19);
+  assert.deepEqual([D.item(b).qtd, D.item(b).unidade, D.item(b).unidades], [1.5, 'kg', 10], 'o item da lista acompanha');
+  assert.equal(D.historicoPrecos('banana').length, 1);
+  assert.equal(D.pesoDaUnidade('Banana'), 150, 'na próxima, usa o peso de verdade');
+  assert.equal(D.variacaoPreco(D.item(b), m), 0);
+  // Corrigir à mão vale mais que a nota
+  D.atualizarItemDaCompra(c, b, { qtd: 2, unidade: 'kg', preco: 6.79, porKg: true });
+  assert.equal(D.compra(c).itens.find(i => i.id === b).valorNota, undefined);
+  assert.equal(D.item(b).qtd, 2);
+  // Na próxima semana: volta a ser contada, com a variação pelo preço por kg
+  passar(7 * 24 * 60);
+  const [n] = D.adicionarItens(l, [{ nome: 'Banana', qtd: 5 }]);
+  assert.deepEqual([n.qtd, n.unidade, n.valorNota], [5, null, undefined]);
+  D.comecarCompra(l, m); D.marcar(b); D.atualizarItem(b, { preco: 7.47, porKg: true });
+  assert.equal(D.variacaoPreco(D.item(b), m), 10);
+  D.atualizarItem(b, { qtd: 900, unidade: 'g' });
+  assert.deepEqual([D.item(b).unidades, D.totais(l, m).estimados], [5, 0], 'pesou: deixa de ser estimado');
+  D.cancelarCompra(l);
+});
+
+test('linha da nota apontada pela pessoa', () => {
+  const l = D.criarLista('Apontar'), m = D.criarMercado('Apontar');
+  const [x] = D.adicionarItens(l, [{ nome: 'Pera', qtd: 4 }]);
+  D.comecarCompra(l, m); D.marcar(x.id); D.atualizarItem(x.id, { preco: 9.9, porKg: true });
+  const c = D.finalizarCompra(l), li = (descricao, qtd) => ({ descricao, qtd, unit: 9.9, total: Math.round(qtd * 990) / 100, unidade: 'kg', codigo: null });
+  D.salvarConferencia(c, { em: agora, nota: { itens: [li('FR 01', 0.7), li('FR 02', 0.5)], total: 11.88, aPagar: 11.88, descontos: [] }, qr: null });
+  assert.equal(D.compra(c).itens[0].valorNota, undefined);
+  D.ligarNaNota(c, x.id, 'FR 02');
+  assert.deepEqual([D.compra(c).itens[0].qtd, D.compra(c).total], [0.5, 4.95]);
+});
+
+test('limão vendido por unidade continua por unidade', () => {
+  const l = D.criarLista('Limão'), m = D.criarMercado('Limão');
+  const [x] = D.adicionarItens(l, [{ nome: 'Limão', qtd: 3 }]);
+  D.comecarCompra(l, m); D.marcar(x.id); D.atualizarItem(x.id, { preco: 0.8, porKg: false }); D.finalizarCompra(l);
+  assert.equal(D.ultimoPreco('limao', m).un, true);
+});
+
+test('compra conferida por uma versão antiga é conferida de novo ao abrir, sem outra foto', async () => {
+  const l = D.criarLista('Antiga'), m = D.criarMercado('Antiga');
+  const [s, b] = D.adicionarItens(l, [{ nome: 'Suco', qtd: 3 }, { nome: 'Banana', qtd: 1 }]).map(i => i.id);
+  D.comecarCompra(l, m);
+  D.marcar(s); D.atualizarItem(s, { preco: 6.35 }); D.marcar(b); D.atualizarItem(b, { preco: 5, porKg: true });
+  const c = D.finalizarCompra(l);
+  const un = (descricao, qtd, unit, total, unidade) => ({ descricao, qtd, unit, total, unidade, codigo: null });
+  const nota = { itens: [un('ZIBRA UVA', 3, 6.35, 19.05, 'un'), un('BANANA KG', 1.3, 5, 6.5, 'kg')], total: 25.55, aPagar: 25.55, descontos: [], descontoTotal: 0, somaItens: 25.55 };
+  await new Promise(r => setTimeout(r, 250));
+  const doc = structuredClone(kv.get('doc:p'));
+  const velha = doc.c.compras[c];
+  velha.conferencia = { em: agora, nota, resultado: { linhas: [], problemas: 1, aPagar: 25.55 }, qr: null };
+  const antes = velha._m;
+  kv.set('doc:p', doc);
+  await D.carregar();
+  const nova = D.compra(c), linha = (id) => D.compra(c).conferencia.resultado.linhas.find(x => x.item?.id === id);
+  assert.equal(nova.total, 25.55);
+  assert.deepEqual([D.item(b).qtd, D.item(b).unidade, D.item(b).unidades], [1.3, 'kg', undefined], 'o peso volta para a lista; "1×" não é contagem');
+  assert.equal(nova._m, antes + 1, 'não passa na frente de uma mudança mais nova de outro aparelho');
+  assert.ok(linha(s).peloValor);
+  D.desligarDaNota(c, s, 'ZIBRA UVA');
+  assert.equal(linha(s).tipo, 'nao_veio');
+  D.ligarNaNota(c, s, 'ZIBRA UVA');
+  assert.deepEqual([linha(s).tipo, linha(s).peloValor], ['ok', undefined]);
+  // Corrigir o preço não solta a linha que a pessoa apontou
+  D.atualizarItemDaCompra(c, s, { preco: 6.3 });
+  assert.notEqual(linha(s).tipo, 'nao_veio');
 });

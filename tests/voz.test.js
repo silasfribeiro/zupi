@@ -108,3 +108,17 @@ test('riscar ou tirar: nome comprido que está na lista vale inteiro', () => {
   assert.deepEqual(itens('tira arroz feijão leite', { naLista: ['Arroz feijão leite'] }), ['Arroz feijão leite']);
   assert.deepEqual(itens('risca o arroz feijão', { naLista: ['Arroz', 'Feijão'] }), ['Arroz', 'Feijão']);
 });
+
+test('produto que começa com verbo é item, e não ordem', () => {
+  assert.deepEqual(interpretar('tira manchas').itens.map(i => i.nome), ['Tira mancha']);
+  assert.equal(interpretar('tira manchas').acao, 'adicionar');
+  assert.equal(interpretar('tira o arroz').acao, 'remover');
+});
+
+test('unidades e preço por kg na mesma frase', () => {
+  for (const f of ['peguei dez bananas a 6,79 o quilo', 'peguei 10 bananas 6 e 79 o quilo', 'peguei dez bananas por 6,79 o kg']) {
+    const c = interpretar(f);
+    assert.equal(c.acao, 'marcar', f);
+    assert.deepEqual([c.itens[0].nome.toLowerCase(), c.itens[0].qtd, c.itens[0].unidade, c.itens[0].preco, c.itens[0].porKg], ['banana', 10, null, 6.79, true], f);
+  }
+});
