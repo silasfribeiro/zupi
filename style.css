@@ -138,6 +138,7 @@ button.tit small span { overflow: hidden; text-overflow: ellipsis; }
 .item .q { font-weight: 700; color: var(--texto); }
 .item .preco { text-align: right; font-weight: 600; font-size: 15px; white-space: nowrap; min-height: 48px; min-width: 44px; }
 .item .preco small { display: block; color: var(--suave); font-weight: 400; font-size: 12px; }
+.est, .item .preco.est { color: var(--suave); font-weight: 500; }
 .item .preco.falta { color: var(--violeta-tx); }
 .item .preco .ic { color: var(--fraco); width: 18px; height: 18px; vertical-align: middle; }
 .item.pego .nome b, .item.pego .nome b .q { color: var(--fraco); }
@@ -149,8 +150,8 @@ button.tit small span { overflow: hidden; text-overflow: ellipsis; }
 .pilula.on { color: var(--texto); font-weight: 700; }
 .ajuste { display: flex; align-items: center; justify-content: space-between; padding: 0 0 12px 40px; }
 .ajuste .link { min-height: 48px; padding: 0 4px; }
-.item.novo { animation: entra .3s ease; }
-@keyframes entra { from { opacity: 0; } }
+.item.novo { animation: entra 1.6s ease; border-radius: 12px; }
+@keyframes entra { from { opacity: 0; } 15%, 45% { opacity: 1; background: rgba(103, 43, 250, .28); } }
 .subiu { color: var(--erro); } .desceu { color: var(--ok); }
 #bTodosAntes { min-height: 48px; }
 
@@ -191,8 +192,13 @@ button.tit small span { overflow: hidden; text-overflow: ellipsis; }
 .folha { width: 100%; max-width: 640px; max-height: 92%; overflow-y: auto; background: var(--sup); border-radius: 22px 22px 0 0; padding: 10px 20px calc(var(--base) + 22px); transform: translateY(24px); transition: transform .2s ease; }
 .modal-bg.on .folha { transform: none; }
 .folha .pega { width: 36px; height: 4px; border-radius: 9px; background: rgba(255,255,255,.2); margin: 0 auto 14px; }
-/* Os botões da folha ficam sempre à vista, mesmo com o teclado aberto */
-.folha > .botoes:last-child { position: sticky; bottom: 0; background: var(--sup); margin: 12px 0 calc(-1 * (var(--base) + 22px)); padding: 8px 0 calc(var(--base) + 18px); }
+/* Os botões da folha ficam sempre à vista, mesmo com o teclado aberto. O espaço de baixo é deles, e não da folha:
+   o navegador desconta o padding da folha ao fixar, e os botões subiam por cima da última linha. */
+.folha.com-botoes { padding-bottom: 0; scroll-padding-bottom: calc(var(--base) + 116px); }
+.folha.com-botoes > .botoes { position: sticky; bottom: 0; background: var(--sup); margin: 12px 0 0; padding: 8px 0 calc(var(--base) + 18px); }
+.botoes.com-total { flex-wrap: wrap; }
+.botoes.com-total > p { flex: 0 0 100%; margin: 0; }
+.botoes.com-total > p:empty { display: none; }
 .campo { width: 100%; background: var(--sup2); border: 1px solid transparent; border-radius: 14px; padding: 14px 16px; outline: none; font-size: 16px; margin-top: 6px; min-height: 52px; }
 .campo.valor { font: 600 24px 'Sora', sans-serif; letter-spacing: -.02em; padding-block: 8px; }
 .linha2 > .btn, .linha2 > .campo { margin-top: 6px; }
@@ -252,11 +258,12 @@ label.rot { display: block; font-size: 13px; color: var(--suave); margin-top: 14
 .achado { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--linha); align-items: flex-start; }
 .achado .ic { margin-top: 1px; width: 20px; height: 20px; }
 .achado.a_mais .ic, .achado.duplicado .ic, .achado.quantidade .ic { color: var(--erro); }
-.achado.nao_veio .ic { color: var(--alerta); }
-.achado.nao_marcado .ic { color: var(--fraco); }
+.achado.nao_veio .ic, .achado.leitura .ic, .achado.soma .ic { color: var(--alerta); }
+.achado.nao_marcado .ic, .achado.valor .ic { color: var(--fraco); }
 .achado.ok .ic { color: var(--ok); }
 .achado .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .achado .tx .small { color: var(--suave); }
+.achado .acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .achado .val { font-weight: 600; white-space: nowrap; }
 details summary { cursor: pointer; color: var(--suave); font-weight: 500; padding: 14px 0; align-items: center; list-style: none; display: flex; justify-content: space-between; border-bottom: 1px solid var(--linha); }
 details summary::-webkit-details-marker { display: none; }

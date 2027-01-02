@@ -62,8 +62,13 @@ Royal Blue `#315BFA` e Cyan `#35C8F2` aparecem só no logo e no gráfico de pre�
   item vai para "No carrinho".
 - **Comprados antes:** o que foi pego em outras compras fica no fim, com um +. Um toque põe na lista de novo.
   Durante a compra a seção começa fechada.
+- **Item novo:** a lista rola até ele e o fundo acende em violeta por um instante, também com o teclado aberto.
 - **Variação do preço:** no item pego e nos comprados antes, embaixo do nome: ▲ vermelho subiu, ▼ verde caiu, em %,
   contra a compra anterior, por unidade ou por kg. Sem compra anterior, nada aparece.
+- **Valor estimado:** item por kg que só vai ser pesado no caixa. Leva ~ na frente, cor secundária e a palavra "estimado"
+  embaixo; no item, "uns 1,4 kg a R$ 6,79/kg". Na faixa da compra aparece quanto do total é estimativa. Some quando a nota põe o peso.
+- **Conferência da nota:** primeiro o que pede atenção, cada ponto com o botão que resolve ("É R$ 12,83", "É este",
+  "Achar na nota"). O que foi ligado só pelo valor fica à vista, com o nome que está na nota e "Não é este".
 - **Acima do campo:** sugestões ao montar a lista, produtos que completam o que está sendo digitado e, com
   tudo pego, o botão Finalizar compra.
 - **Fichas:** opções curtas em pílula (igual à última, por kg, outro preço). Ligada fica violeta.
@@ -71,7 +76,7 @@ Royal Blue `#315BFA` e Cyan `#35C8F2` aparecem só no logo e no gráfico de pre�
 - **Barra de comando:** campo "Fale ou digite" com câmera dentro, microfone violeta ao lado. Com texto
   escrito, o microfone vira + (adicionar).
 - **Folha:** sobe de baixo, título, conteúdo, botões no fim (Cancelar à esquerda, ação à direita), sempre à vista
-  mesmo com o teclado aberto.
+  mesmo com o teclado aberto. No painel de preço, a soma fica junto dos botões e nunca sai da tela.
 - **Aviso (toast):** uma linha, com "Desfazer" em violeta quando der para desfazer.
 
 ## Voz do texto

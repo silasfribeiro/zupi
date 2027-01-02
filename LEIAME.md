@@ -9,6 +9,7 @@ Lista de compras por voz que aprende o caminho do seu mercado.
 - **Vários itens de uma vez:** "arroz feijão 2 leites queijo 400 gramas" vira quatro itens, mesmo sem pausa.
 - **Completa o que você digita:** "fei" sugere Feijão, começando pelo que você costuma comprar.
 - **Itens a peso:** queijo, frios e carnes guardam o peso; se não for falado, o Zupi pergunta.
+- **Pesado só no caixa:** "10 bananas a 6,79 o quilo" entra com um valor estimado pelo peso médio; a nota põe o peso e o valor certos.
 - **Mercado pela localização:** depois de dizer uma vez "Estou aqui", o Zupi reconhece o mercado sozinho.
 - **Preço por foto:** fotografe a etiqueta e o Zupi lê o preço (também "de/por", preço por kg,
   "leve 3 pague 2", atacado).
@@ -23,7 +24,7 @@ pessoa. Funciona no Android (app instalado, que abre este site em tela cheia) e 
 ## Estrutura
 
 - `index.html`, `style.css`, `sw.js`, `manifest.webmanifest`: o app web (PWA), publicado no GitHub Pages
-- `js/`: lógica. Puros e testados: `texto.js`, `voz.js`, `categorias.js`, `ordem.js`, `etiqueta.js`, `nota.js`, `sync.js`, `cupom.js`, `peso.js`, `lugar.js`, `compras.js`, `sugerir.js`.
+- `js/`: lógica. Puros e testados: `texto.js`, `voz.js`, `categorias.js`, `ordem.js`, `etiqueta.js`, `nota.js`, `sync.js`, `cupom.js`, `peso.js`, `media.js`, `lugar.js`, `compras.js`, `sugerir.js`.
   Navegador: `dados.js` (IndexedDB), `drive.js` (Google), `camera.js` (foto, OCR e QR), `microfone.js`, `localizacao.js`, `ui.js`
 - `telas/`: telas do app
 - `tests/`: testes (`node --test tests/`)
