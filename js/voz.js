@@ -237,6 +237,8 @@ export function interpretar(frase, { conhecidos = [], naLista = [] } = {}) {
   }
   if (/^(?:desmarca|desmarcar|desmarque) (?:tudo|todos|todos os itens)$/.test(t)) return { acao: 'desmarcar_tudo', itens: [] };
 
+  if (ehProduto(chave(t))) return { acao: 'adicionar', itens: itensDe(t, original, separaveis(conhecidos), 'adicionar') }; // "tira manchas" é produto
+
   for (const [acao, re] of VERBOS) {
     const m = t.match(re);
     if (m) {

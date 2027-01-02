@@ -101,7 +101,7 @@ export function renovarAcessoSeVenceu() {
   const agora = Date.now();
   if (agora - Number(localStorage.getItem('zupi_renovar_falhou') || 0) < 6 * 3600e3) return false;
   if (agora - Number(sessionStorage.getItem('zupi_renovar_tentou') || 0) < 2 * 60e3) return false;
-  if (document.querySelector('.modal-bg, .ouvindo')) return false;
+  if (document.querySelector('.modal-bg, .ouvindo') || document.activeElement?.matches('input, textarea')) return false; // não interrompe quem está escrevendo
   sessionStorage.setItem('zupi_renovar_tentou', String(agora));
   entrarComGoogle({ volta: location.hash || '#/', silencioso: true });
   return true;

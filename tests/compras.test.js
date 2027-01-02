@@ -74,3 +74,72 @@ test('trocar um item refaz total e conferência e mantém a ordem', () => {
   assert.equal(c.itens[1].pegoEm, T - 40);
   assert.equal(c.conferencia.resultado.linhas.find(l => l.item?.id === '2').tipo, 'quantidade');
 });
+
+// ---------------------------------------------------------------- Estimado trocado pela nota
+import { comNota } from '../js/compras.js';
+import { estimado, valorDe } from '../js/peso.js';
+const kg = (descricao, qtd, unit, total) => ({ descricao, qtd, unit, total, unidade: 'kg', codigo: null });
+const comEssa = (itens, linhas, descontos = []) => {
+  const nota = { itens: linhas, total: 0, aPagar: 0, descontos, descontoTotal: 0 };
+  return comNota(comItens({ id: 'E', fim: T, conferencia: { nota } }, itens));
+};
+const banana = (mais) => it('b', 'Banana', 10, 6.79, T, { porKg: true, pesoUn: 120, ...mais });
+
+test('a nota troca a estimativa pelo peso e pelo valor cobrado', () => {
+  const c = comEssa([banana()], [kg('BANANA NANICA KG', 1.234, 6.79, 8.37)]), i = c.itens[0];
+  assert.ok(!estimado(i));
+  assert.deepEqual([i.qtd, i.unidade, i.preco, i.porKg, i.unidades, i.pesoUn], [1.234, 'kg', 6.79, true, 10, undefined]);
+  assert.equal(valorDe(i), 8.37, 'os centavos são os do caixa');
+  assert.equal(c.total, 8.37);
+  assert.equal(c.conferencia.resultado.linhas[0].tipo, 'ok');
+  assert.equal(comNota(c), c, 'conferir de novo não muda nada');
+});
+
+test('preço por kg maior que o da placa: troca e avisa', () => {
+  const c = comEssa([banana()], [kg('BANANA NANICA KG', 1, 7.99, 7.99)]);
+  assert.equal(valorDe(c.itens[0]), 7.99);
+  const l = c.conferencia.resultado.linhas[0];
+  assert.equal(l.tipo, 'a_mais');
+  assert.match(l.texto, /6,79\/kg, cobrado R\$ 7,99\/kg/);
+  assert.equal(l.diferenca, 1.2);
+});
+
+test('pesada em duas vezes e com desconto', () => {
+  const c = comEssa([banana()], [kg('BANANA NANICA KG', 0.5, 6.79, 3.4), kg('BANANA NANICA KG', 0.7, 6.79, 4.75)], [{ valor: 1, item: 1 }]);
+  assert.equal(c.itens[0].qtd, 1.2);
+  assert.equal(valorDe(c.itens[0]), 7.15);
+});
+
+test('nome que não bate: só casa pelo preço por kg se for o único', () => {
+  const outro = it('o', 'Fruta do pomar', 4, 9.9, T, { porKg: true, pesoUn: 150 });
+  const um = comEssa([outro], [kg('PROD HORTI 221', 0.61, 9.9, 6.04), kg('CEBOLA KG', 1, 4, 4)]);
+  assert.equal(valorDe(um.itens[0]), 6.04);
+  const dois = comEssa([outro], [kg('PROD HORTI 221', 0.61, 9.9, 6.04), kg('PROD HORTI 222', 0.7, 9.9, 6.93)]);
+  assert.ok(estimado(dois.itens[0]), 'na dúvida, fica a estimativa');
+  const longe = comEssa([outro], [kg('PROD HORTI 221', 8, 9.9, 79.2)]);
+  assert.ok(estimado(longe.itens[0]), 'peso impossível para 4 unidades');
+  const apontado = comEssa([{ ...outro, naNota: 'PROD HORTI 222' }], [kg('PROD HORTI 221', 0.61, 9.9, 6.04), kg('PROD HORTI 222', 0.7, 9.9, 6.93)]);
+  assert.equal(valorDe(apontado.itens[0]), 6.93, 'a pessoa apontou a linha');
+});
+
+test('conta que não fecha, item corrigido à mão e item que não veio ficam como estão', () => {
+  assert.ok(estimado(comEssa([banana()], [kg('BANANA NANICA KG', 7.234, 6.79, 8.37)]).itens[0]));
+  const aMao = banana({ qtd: 1.5, unidade: 'kg', pesoUn: undefined });
+  assert.equal(comEssa([aMao], [kg('BANANA NANICA KG', 1.234, 6.79, 8.37)]).itens[0].qtd, 1.5);
+  assert.ok(estimado(comEssa([banana()], [kg('CEBOLA KG', 1, 4, 4)]).itens[0]));
+});
+
+test('vendido por unidade na nota: entra como unidade', () => {
+  const c = comEssa([it('a', 'Abacaxi', 2, 5, T, { porKg: true, pesoUn: 1350 })], [linha('ABACAXI UN', 2, 7)]);
+  assert.deepEqual([c.itens[0].porKg, c.itens[0].qtd, valorDe(c.itens[0])], [false, 2, 14]);
+});
+
+test('preço por kg marcado como se fosse de cada um: a linha por peso da nota acerta', () => {
+  const it = { id: 'x', nome: 'Laranja', chave: 'laranja', qtd: 8, preco: 4.9 };
+  const nota = { itens: [{ descricao: 'LAR PERA KG', qtd: 1.35, unit: 4.9, total: 6.62, unidade: 'kg', codigo: null }], total: 6.62, aPagar: 6.62, descontos: [] };
+  const c = comNota(comItens({ conferencia: { nota } }, [it]));
+  assert.deepEqual([c.itens[0].qtd, c.itens[0].unidade, c.itens[0].unidades, c.total], [1.35, 'kg', 8, 6.62]);
+  // Vendida por unidade e cobrada por unidade: nada muda
+  const un = { ...nota, itens: [{ ...nota.itens[0], qtd: 8, unidade: 'un', total: 39.2 }] };
+  assert.equal(comNota(comItens({ conferencia: { nota: un } }, [it])).itens[0].qtd, 8);
+});

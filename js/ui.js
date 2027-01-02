@@ -85,6 +85,7 @@ export function folha(html, { aoFechar, classe = '' } = {}) {
   if (!classe.includes('fixa')) bg.addEventListener('click', (e) => { if (e.target === bg) fechar(); });
   bg.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', () => fechar()));
   const el = bg.querySelector('.folha');
+  if (el.lastElementChild.matches('.botoes')) el.classList.add('com-botoes');
   return { el, fechar };
 }
 
@@ -134,8 +135,15 @@ export function carregando(texto) {
 export const vibrar = (ms = 12) => { try { navigator.vibrate?.(ms); } catch (_) {} };
 
 // Teclado aberto onde a tela não encolhe sozinha (iPhone): a barra e as folhas sobem junto.
+// Mede de novo logo depois: em alguns celulares a tela encolhe um instante após o aviso, e a barra ficava alta demais.
 const vv = globalThis.visualViewport;
-vv?.addEventListener('resize', () => {
+function medirTeclado() {
   const coberto = vv.scale > 1.01 ? 0 : Math.round(innerHeight - vv.height);
   document.documentElement.style.setProperty('--teclado', (coberto > 80 ? coberto : 0) + 'px');
-});
+}
+if (vv) {
+  let depois;
+  const medir = () => { medirTeclado(); clearTimeout(depois); depois = setTimeout(medirTeclado, 250); };
+  vv.addEventListener('resize', medir);
+  addEventListener('resize', medir);
+}

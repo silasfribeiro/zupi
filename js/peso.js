@@ -78,21 +78,30 @@ export function somarQtd(ja, n) {
  */
 export const precoDoPacote = (it) => !it?.porKg && (it?.unidade === 'g' || it?.unidade === 'ml' || !!it?.pacote);
 
-/** Quanto custa o item inteiro. Preço por kg: vezes o peso (sem peso anotado, vale um kg). */
+/**
+ * Tem preço por kg, mas só vai ser pesado no caixa? O valor é uma estimativa: unidades vezes o peso médio de uma
+ * ([pesoUn], em gramas) ou, sem média, um quilo. O preço por kg continua sendo real.
+ */
+export const estimado = (it) => !!it?.porKg && it.preco > 0 && !(it.valorNota > 0) && emKg(it.qtd, it.unidade) == null;
+export const kgEstimado = (it) => (it?.pesoUn > 0 ? r3((Number(it.qtd) || 1) * it.pesoUn / 1000) : 1);
+
+/** Quanto custa o item inteiro. Preço por kg: vezes o peso (o da nota vale como foi cobrado). */
 export function valorDe(it) {
   const p = Number(it?.preco) || 0;
-  if (it?.porKg) return p * (emKg(it.qtd, it.unidade) ?? 1);
+  if (it?.valorNota > 0) return it.valorNota;
+  if (it?.porKg) return p * (emKg(it.qtd, it.unidade) ?? kgEstimado(it));
   if (precoDoPacote(it)) return p;
   return p * (Number(it?.qtd) || 1);
 }
 
-/** Valor previsto pelo último preço pago [ult], ajustado para o peso de agora quando dá. */
-export function valorPrevisto(it, ult) {
+/** Valor previsto pelo último preço pago [ult], ajustado para o peso de agora quando dá. [pesoUn]: gramas de uma unidade. */
+export function valorPrevisto(it, ult, pesoUn = null) {
   if (it.preco > 0) return valorDe(it);
   if (!(ult?.preco > 0)) return null;
   const kg = emKg(it.qtd, it.unidade);
   if (!ult.porKg && ult.kg > 0 && kg != null) return ult.preco / ult.kg * kg;
-  return valorDe({ qtd: it.qtd, unidade: it.unidade, pacote: it.pacote, preco: ult.preco, porKg: ult.porKg });
+  // "1×" é o que aparece quando ninguém disse quanto: aí vale um quilo. "10 bananas" usa o peso médio.
+  return valorDe({ qtd: it.qtd, unidade: it.unidade, pacote: it.pacote, preco: ult.preco, porKg: ult.porKg, pesoUn: it.qtd > 1 ? pesoUn : null });
 }
 
 const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;

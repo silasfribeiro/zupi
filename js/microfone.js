@@ -4,7 +4,7 @@
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const vozDisponivel = () => !!Rec;
 
-let atual = null;
+let atual = null; // { r, soltar }
 
 /** Escuta uma frase. [aoOuvirParcial] recebe o texto enquanto a pessoa fala. Devolve a frase (ou ''). */
 export function ouvir(aoOuvirParcial) {
@@ -14,6 +14,7 @@ export function ouvir(aoOuvirParcial) {
     const r = new Rec();
     r.lang = 'pt-BR'; r.interimResults = true; r.maxAlternatives = 1; r.continuous = false;
     let final = '', ultimo = '';
+    const esta = { r, soltar: () => { if (atual === esta) atual = null; res((final || ultimo).trim()); } };
     r.onresult = (e) => {
       let txt = '';
       for (let i = 0; i < e.results.length; i++) {
@@ -24,18 +25,27 @@ export function ouvir(aoOuvirParcial) {
       aoOuvirParcial?.(txt);
     };
     r.onerror = (e) => {
-      atual = null;
+      if (atual === esta) atual = null;
       if (e.error === 'no-speech' || e.error === 'aborted') return res('');
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') return rej(new Error('Permita o uso do microfone para falar com o Zupi.'));
+      // A voz vira texto pela internet: com sinal fraco no mercado, só digitando.
+      if (e.error === 'network') return rej(Object.assign(new Error('Sem internet para entender a voz. Digite o item.'), { digitar: true }));
       rej(new Error('Não consegui ouvir (' + e.error + ').'));
     };
-    r.onend = () => { atual = null; res((final || ultimo).trim()); };
-    atual = r;
+    r.onend = esta.soltar;
+    atual = esta;
     try { r.start(); } catch (e) { atual = null; rej(e); }
   });
 }
 
-export function parar() { try { atual?.stop(); } catch (_) {} atual = null; }
+/** Para de ouvir. Se o celular não responder (acontece com sinal fraco), solta o microfone do mesmo jeito. */
+export function parar() {
+  const a = atual;
+  if (!a) return;
+  atual = null;
+  try { a.r.stop(); } catch (_) {}
+  setTimeout(a.soltar, 1200);
+}
 
 /** Fala uma frase curta (confirmação), se a pessoa ligou essa opção. */
 export function falar(texto) {

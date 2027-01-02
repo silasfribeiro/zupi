@@ -9,8 +9,10 @@
 import { merge, temNovidade, docVazio, VERSAO } from './sync.js';
 import { chave as chaveDe, capitalizar } from './texto.js';
 import { categorizar } from './categorias.js';
-import { itemDaCompra, totalDe, comItens, porItem, paraCorrigir, juntar, CORRIGIR } from './compras.js';
-import { somarQtd, ehPeso, emKg, precoDoPacote, precoPorKg, vendidoAPeso, desfazerPacotes, variacao, valorPrevisto as preverValor } from './peso.js';
+import { itemDaCompra, totalDe, comItens, comNota, comConferencia, porItem, paraCorrigir, juntar, CORRIGIR, VERSAO_CONF } from './compras.js';
+import { corrigirLinha } from './nota.js';
+import { somarQtd, ehPeso, emKg, precoDoPacote, precoPorKg, vendidoAPeso, desfazerPacotes, variacao, estimado, valorPrevisto as preverValor } from './peso.js';
+import { pesoMedio } from './media.js';
 import { lugarDe } from './lugar.js';
 import { aprender, perfilVazio, perfilGeral, ordenar } from './ordem.js';
 
@@ -67,13 +69,39 @@ export async function carregar() {
     meta[k] = (await kvGet('meta:' + k)) || {};
   }
   if (!docs.p) { docs.p = docVazio(); meta.p = {}; }
+  for (const k of Object.keys(docs)) acertarCremes(docs[k]);
+  reconferir();
+}
+
+/**
+ * Compras conferidas por uma versão antiga: confere de novo com a nota já lida, sem outra foto. Uma mudança mais nova,
+ * deste ou de outro aparelho, continua valendo (ver [discreto] no put).
+ */
+function reconferir() {
+  discreto = true;
+  try {
+    for (const c of compras()) if (c.conferencia?.nota?.itens && !(c.conferencia.v >= VERSAO_CONF)) {
+      try { gravarCompra(comConferencia(c, c.conferencia)); } catch (e) { console.error(e); } // nota estranha: fica como estava
+    }
+  } finally { discreto = false; }
+}
+
+/**
+ * Até a versão 1.2.0, todo "creme de..." de comida ia para Higiene. Acerta os que já estavam guardados, menos os
+ * que a pessoa pôs lá. Não conta como mudança (_m): cada aparelho acerta o seu e nada mais novo é coberto.
+ */
+function acertarCremes(d, pessoal = docs.p) {
+  const escolhas = Object.fromEntries(Object.values(pessoal?.c.categorias || {}).map(c => [c.id, c.categoria]));
+  const itens = [...Object.values(d.c.itens || {}), ...Object.values(d.c.compras || {}).flatMap(c => c.itens || [])];
+  for (const i of itens) if (i.categoria === 'higiene' && /\bcreme\b/.test(i.chave)) i.categoria = categorizar(i.nome, escolhas);
 }
 async function salvarIndice() { await kvSet('docs', Object.keys(docs)); }
 
 // ---------------------------------------------------------------- Escrita básica
+let discreto = false; // grava sem passar na frente do que outro aparelho mudou depois
 function put(k, col, rec, { remoto = false } = {}) {
   const d = docs[k];
-  rec._m = Math.max(Date.now(), (d.c[col]?.[rec.id]?._m || 0) + 1, (d.del[rec.id] || 0) + 1); // vale mesmo se foi apagado agora há pouco
+  rec._m = Math.max(discreto ? 0 : Date.now(), (d.c[col]?.[rec.id]?._m || 0) + 1, (d.del[rec.id] || 0) + 1); // vale mesmo se foi apagado agora há pouco
   (d.c[col] ||= {})[rec.id] = rec;
   sujar(k, remoto);
 }
@@ -101,6 +129,7 @@ export function juntarRemoto(k, remoto) {
   if (!docs[k]) { docs[k] = docVazio(); meta[k] = {}; salvarIndice(); }
   const local = docs[k];
   const junto = merge(local, remoto);
+  acertarCremes(junto, k === 'p' ? junto : docs.p);
   if (temNovidade(junto, local)) { docs[k] = junto; persistir(k); avisar({ doc: k, remoto: true }); }
   return { junto, precisaEnviar: temNovidade(junto, remoto) };
 }
@@ -155,6 +184,9 @@ const categoriasUsuario = () => Object.fromEntries(col('p', 'categorias').map(c 
 
 export function categoriaDe(nome) { return categorizar(nome, categoriasUsuario()); }
 
+/** "Dez bananas" quando a lista dizia 1 kg: vale a contagem que foi dita. */
+const contada = (ja, n) => ehPeso(ja.unidade) && !n.unidade && n.qtd > 1 && !(ja.preco > 0) && !!pesoMedio(ja.nome);
+
 /** Adiciona itens; se o produto já está na lista, soma a quantidade (ou volta a ficar pendente). */
 export function adicionarItens(listaId, novos) {
   const k = onde(listaId);
@@ -168,8 +200,10 @@ export function adicionarItens(listaId, novos) {
     if (ja) {
       const rec = ja.pego
         ? { ...ja, ...desfazerPacotes(ja), pego: false, pegoEm: null, qtd: n.qtd || 1, unidade: n.unidade || (ehPeso(ja.unidade) ? null : ja.unidade) || null }
-        : { ...ja, ...desfazerPacotes(ja), ...somarQtd(ja, n) };
+        : { ...ja, ...desfazerPacotes(ja), ...(contada(ja, n) ? { qtd: n.qtd, unidade: null } : somarQtd(ja, n)) };
       if (n.preco) { rec.preco = n.preco; rec.porKg = !!n.porKg; rec.pacote = ehPeso(rec.unidade) && !rec.porKg; }
+      for (const c of DA_NOTA) delete rec[c];
+      comMedia(rec);
       put(k, 'itens', rec); feitos.push(rec); atuais[atuais.indexOf(ja)] = rec;
     } else {
       const rec = {
@@ -177,6 +211,7 @@ export function adicionarItens(listaId, novos) {
         categoria: categoriaDe(n.nome), preco: n.preco || null, porKg: !!n.porKg, pacote: !!n.preco && !n.porKg && ehPeso(n.unidade), pego: false, pegoEm: null,
         criado: Date.now(), por: autor,
       };
+      comMedia(rec);
       put(k, 'itens', rec); feitos.push(rec); atuais.push(rec);
     }
   }
@@ -189,10 +224,42 @@ function acharItem(id) {
 }
 export function item(id) { return acharItem(id)[1]; }
 
+/** O que veio da nota: deixa de valer quando a pessoa muda o preço ou a quantidade. */
+const DA_NOTA = ['valorNota', 'etiqueta', 'naNota', 'unidades'];
+const DO_PRECO = DA_NOTA.filter(x => x !== 'naNota'); // a linha que a pessoa apontou continua sendo esse item
+
+/**
+ * Gramas de uma unidade deste produto: a média das últimas vezes em que a pessoa soube quantas pegou e quanto pesou
+ * ou, sem isso, a da tabela (media.js). Null: não dá para estimar.
+ */
+export function pesoDaUnidade(nome) {
+  const ch = chaveDe(nome), tabela = pesoMedio(nome);
+  const peso = (i) => Math.round(emKg(i.qtd, i.unidade) / i.unidades * 1000);
+  const vistos = compras().flatMap(c => c.itens).filter(i => i.chave === ch && i.unidades > 0 && emKg(i.qtd, i.unidade))
+    // Muito longe da tabela, a contagem é que estava errada (1 banana de 1 kg).
+    .filter(i => (tabela ? peso(i) > tabela * 0.4 && peso(i) < tabela * 2.5 : i.unidades > 1)).slice(0, 3);
+  if (!vistos.length) return tabela;
+  return Math.round(vistos.reduce((s, i) => s + emKg(i.qtd, i.unidade), 0) / vistos.reduce((s, i) => s + i.unidades, 0) * 1000);
+}
+/** Guarda no item por kg e sem peso a média usada na estimativa (a compra não muda se a média mudar depois). */
+function comMedia(rec) {
+  delete rec.pesoUn;
+  if (estimado(rec) && (!rec.unidade || rec.unidade === 'un')) { const g = pesoDaUnidade(rec.nome); if (g) rec.pesoUn = g; }
+  return rec;
+}
+
 /** O item com as mudanças. Preço digitado para um item com peso é o do pedaço inteiro (a não ser que seja por kg). */
 function comMudancas(it, patch) {
   const rec = { ...it, ...patch };
   if (patch.nome != null) { rec.nome = capitalizar(patch.nome); rec.chave = chaveDe(patch.nome); }
+  const mudou = (ks) => ks.some(k => (rec[k] || null) !== (it[k] || null));
+  if (patch.valorNota == null && (patch.pacotes || mudou(['qtd', 'unidade', 'preco', 'porKg']))) {
+    // Pesou: guarda quantas unidades eram, e a próxima estimativa fica mais certa.
+    const unidades = patch.unidades || (estimado(it) && it.pesoUn && ehPeso(rec.unidade) ? it.qtd : null);
+    for (const c of DO_PRECO) delete rec[c];
+    if (unidades && ehPeso(rec.unidade)) rec.unidades = unidades;
+  }
+  comMedia(rec);
   if (patch.pacotes) return rec;
   if (it.pacotes) {
     const mudouPreco = rec.preco !== it.preco || !!rec.porKg !== !!it.porKg;
@@ -362,7 +429,8 @@ export function cancelarCompra(listaId) {
 /** No histórico, o que é vendido a peso fica por kg, para comparar compras de pesos diferentes. */
 function precoParaHistorico(i) {
   const kg = emKg(i.qtd, i.unidade);
-  if (i.porKg || !precoDoPacote(i)) return { preco: i.preco, porKg: !!i.porKg };
+  // un: a pessoa disse que custa por unidade uma coisa que costuma ser por kg (limão, abacate).
+  if (i.porKg || !precoDoPacote(i)) return { preco: i.preco, porKg: !!i.porKg, ...(!i.porKg && !i.pacotes && pesoMedio(i.nome) ? { un: true } : {}) };
   if (kg && vendidoAPeso(i.nome)) return { preco: precoPorKg(i), porKg: true };
   if (kg) return { preco: i.preco, porKg: false, kg };
   return { preco: i.pacotes ? desfazerPacotes(i).preco : i.preco, porKg: false };
@@ -391,8 +459,10 @@ export function finalizarCompra(listaId) {
 export const compras = () => col('p', 'compras').sort((a, b) => b.fim - a.fim);
 export const compra = (id) => docs.p.c.compras?.[id] || null;
 
-/** Grava a compra e os preços dela no histórico, no lugar dos que ela já tinha. */
-function gravarCompra(c) {
+/** Grava a compra e os preços dela no histórico, no lugar dos que ela já tinha. Com nota, troca as estimativas pelo peso dela. */
+function gravarCompra(c0) {
+  const c = comNota(c0);
+  if (c !== c0) for (const i of c.itens) if (!c0.itens.includes(i)) refletirNaLista(c, i);
   put('p', 'compras', { ...c });
   const velhos = Object.fromEntries(precosDaCompra(c).map(p => [p.id, p]));
   for (const i of c.itens) if (i.preco > 0) {
@@ -403,6 +473,15 @@ function gravarCompra(c) {
     delete velhos[id];
   }
   for (const id of Object.keys(velhos)) apagar('p', 'precos', id);
+}
+/** O item da lista acompanha o da compra terminada, se ainda é o mesmo. */
+function refletirNaLista(c, i) {
+  const [k, naLista] = acharItem(i.id);
+  if (!naLista?.pego || naLista.listaId !== c.listaId || docs[k].c.listas[c.listaId]?.compra || !ehDaCompra(naLista, c)) return;
+  const rec = { ...naLista, pacotes: null };
+  for (const x of [...DA_NOTA, 'pesoUn']) delete rec[x];
+  for (const x of ['qtd', 'unidade', 'preco', 'porKg', 'pacote', 'pacotes', 'pesoUn', ...DA_NOTA]) if (i[x] !== undefined) rec[x] = i[x];
+  put(k, 'itens', rec);
 }
 /** Até a 1.1.0 o preço não dizia de qual compra era, mas tinha exatamente a hora do fim dela. */
 const precosDaCompra = (c) => col('p', 'precos').filter(p => (p.compraId ? p.compraId === c.id : p.data === c.fim));
@@ -432,11 +511,22 @@ export function atualizarItemDaCompra(compraId, itemId, patch) {
   if (!it) return;
   const novo = comMudancas(it, patch);
   gravarCompra(comItens(c, c.itens.map(i => (i === it ? itemDaCompra(novo) : i))));
-  const [k, naLista] = acharItem(itemId);
-  if (naLista?.pego && compraTerminadaDo(naLista)?.id === compraId) {
-    const { qtd, unidade, preco, porKg, pacote, pacotes = null } = novo;
-    put(k, 'itens', { ...naLista, qtd, unidade, preco, porKg, pacote, pacotes });
-  }
+  refletirNaLista(compra(compraId), itemDaCompra(compra(compraId).itens.find(i => i.id === itemId)));
+}
+/** A pessoa apontou a linha da nota que é este item estimado. */
+export function ligarNaNota(compraId, itemId, descricao) {
+  const c = compra(compraId); if (!c) return;
+  gravarCompra(comItens(c, c.itens.map(i => (i.id !== itemId ? i : { ...i, naNota: descricao, naoSao: (i.naoSao || []).filter(d => d !== descricao) }))));
+}
+/** A pessoa disse que esta linha da nota não é o item. */
+export function desligarDaNota(compraId, itemId, descricao) {
+  const c = compra(compraId); if (!c) return;
+  gravarCompra(comItens(c, c.itens.map(i => (i.id !== itemId ? i : { ...i, naNota: null, naoSao: [...(i.naoSao || []), descricao] }))));
+}
+/** O preço certo de uma linha que a foto deixou em dúvida. */
+export function corrigirNota(compraId, n, unit) {
+  const c = compra(compraId); if (!c?.conferencia?.nota?.itens[n]) return;
+  gravarCompra(comItens({ ...c, conferencia: { ...c.conferencia, nota: corrigirLinha(c.conferencia.nota, n, { unit }) } }, c.itens));
 }
 export function tirarDaCompra(compraId, itemId) {
   const c = compra(compraId); if (!c) return;
@@ -465,7 +555,7 @@ export function separarCompras(id, outroId) {
 
 export function salvarConferencia(compraId, conferencia) {
   const c = compra(compraId); if (!c) return;
-  put('p', 'compras', { ...c, conferencia });
+  gravarCompra(comConferencia(c, conferencia));
 }
 export function apagarCompra(id) { apagar('p', 'compras', id); }
 
@@ -503,17 +593,17 @@ export function produtosComPreco() {
 }
 
 /** Valor previsto do item: o da etiqueta, ou pelo último preço pago (no mesmo mercado, se tiver). */
-export const valorPrevisto = (it, mercadoId) => preverValor(it, it.preco > 0 ? null : ultimoPreco(it.chave, mercadoId));
+export const valorPrevisto = (it, mercadoId) => preverValor(it, it.preco > 0 ? null : ultimoPreco(it.chave, mercadoId), it.qtd > 1 ? pesoDaUnidade(it.nome) : null);
 /** Previsto: o que falta pegar e o que já está nesta compra. O comprado em outra semana fica de fora. */
 export function totais(listaId, mercadoId) {
-  let previsto = 0, carrinho = 0, semPreco = 0;
+  let previsto = 0, carrinho = 0, semPreco = 0, aprox = 0, estimados = 0;
   const c = docs[onde(listaId)]?.c.listas[listaId]?.compra;
   for (const it of itensDa(listaId)) {
     const v = valorPrevisto(it, mercadoId) || 0;
     if (!it.pego || (c && naCompra(it, c))) { if (!v) semPreco++; previsto += v; }
-    if (it.pego && (!c || naCompra(it, c))) carrinho += it.preco > 0 ? v : 0;
+    if (it.pego && (!c || naCompra(it, c))) { carrinho += it.preco > 0 ? v : 0; if (estimado(it)) { aprox += v; estimados++; } }
   }
-  return { previsto: Math.round(previsto * 100) / 100, carrinho: Math.round(carrinho * 100) / 100, semPreco };
+  return { previsto: Math.round(previsto * 100) / 100, carrinho: Math.round(carrinho * 100) / 100, semPreco, estimado: Math.round(aprox * 100) / 100, estimados };
 }
 
 /** Já está no carrinho desta compra? Item pego em outra semana continua na lista, mas não conta. */

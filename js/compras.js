@@ -1,7 +1,7 @@
 // Compras do histórico: valor de cada uma, correção depois de terminada e a mesma ida ao mercado que
 // ficou dividida em duas. Puro (sem tela nem banco), para os testes.
-import { conferir } from './nota.js';
-import { valorDe } from './peso.js';
+import { conferir, contaFecha, acertarNota } from './nota.js';
+import { valorDe, estimado } from './peso.js';
 
 const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
 
@@ -13,18 +13,54 @@ export const ESQUECIDO = 20 * 60e3;
 /** Como o item da lista fica guardado na compra. */
 export const itemDaCompra = (i) => ({
   id: i.id, nome: i.nome, chave: i.chave, qtd: i.qtd || 1, unidade: i.unidade, preco: i.preco || null, porKg: !!i.porKg, pacote: !!i.pacote,
-  ...(i.pacotes ? { pacotes: i.pacotes } : {}), categoria: i.categoria, pegoEm: i.pegoEm,
+  ...Object.fromEntries(['pacotes', 'pesoUn', 'unidades', 'valorNota', 'etiqueta', 'naNota', 'naoSao'].filter(k => i[k]).map(k => [k, i[k]])), categoria: i.categoria, pegoEm: i.pegoEm,
 });
 
 export const totalDe = (itens) => r2(itens.reduce((s, i) => s + valorDe(i), 0));
 
 /** Compara os itens da compra com a nota. */
-export const conferirItens = (itens, nota) =>
-  conferir(itens.map(i => ({ id: i.id, nome: i.nome, qtd: i.qtd, preco: i.preco, unidade: i.unidade, porKg: i.porKg, pacote: i.pacote })), nota);
+export const conferirItens = (itens, nota) => conferir(itens.map(paraConferir), nota);
+const paraConferir = ({ id, nome, qtd, preco, unidade, porKg, pacote, pesoUn, valorNota, etiqueta, naNota, naoSao, categoria }) =>
+  ({ id, nome, qtd, preco, unidade, porKg, pacote, pesoUn, valorNota, etiqueta, naNota, naoSao, categoria });
+
+/** Sobe quando a conferência muda: as compras guardadas são conferidas de novo, com a nota que já foi lida. */
+export const VERSAO_CONF = 2;
+/** A compra com a nota lida: acerta os dígitos que dá para provar e compara com os itens. */
+export function comConferencia(c, conferencia) {
+  const nota = acertarNota({ somaItens: totalNota(conferencia.nota), ...conferencia.nota }, c.itens.map(paraConferir));
+  return comItens({ ...c, conferencia: { ...conferencia, nota, v: VERSAO_CONF } }, c.itens);
+}
+const totalNota = (nota) => r2(nota.itens.reduce((s, x) => s + x.total, 0));
 
 /** A compra com outros itens: refaz o total e, se tiver nota, a conferência. */
 export function comItens(c, itens) {
   return { ...c, itens, total: totalDe(itens), conferencia: c.conferencia?.nota ? { ...c.conferencia, resultado: conferirItens(itens, c.conferencia.nota) } : c.conferencia || null };
+}
+
+/** Marcou o preço por kg como se fosse de cada um (10 bananas a R$ 6,79). A linha da nota, por peso e com o mesmo preço, mostra. */
+const trocouPorKg = (i, l) => !i.porKg && !i.pacote && !i.unidade && i.preco > 0 && l.nota.every(y => y.unidade === 'kg' && Math.abs(y.unit - i.preco) < 0.011);
+
+/**
+ * Com a nota lida, o item estimado passa a ter o peso e o valor cobrados. O que a pessoa corrigiu à mão não muda.
+ * Linha em que a conta (peso × preço = total) não fecha foi mal lida: fica a estimativa.
+ */
+export function comNota(c) {
+  const nota = c.conferencia?.nota;
+  if (!nota) return c;
+  let mudou = false;
+  const linhas = new Map(conferirItens(c.itens, nota).linhas.filter(l => l.item && l.nota).map(l => [l.item.id, l]));
+  const itens = c.itens.map(i => {
+    const l = linhas.get(i.id);
+    if (!l || !(estimado(i) || i.valorNota > 0 || trocouPorKg(i, l)) || !(l.totalNota > 0) || !l.nota.every(y => contaFecha(y.qtd, y.unit, y.total))) return i;
+    const aPeso = l.nota.every(y => y.unidade === 'kg'), qtd = Math.round(l.nota.reduce((s, y) => s + y.qtd, 0) * 1000) / 1000;
+    const { pesoUn, ...resto } = i, unidades = i.unidades || (i.qtd > 1 && !i.unidade ? i.qtd : null); // "1×" é o que aparece quando ninguém contou
+    const novo = { ...resto, qtd, unidade: aPeso ? 'kg' : null, preco: l.nota[0].unit, porKg: aPeso, pacote: false, valorNota: l.totalNota,
+      etiqueta: i.etiqueta || (aPeso ? i.preco : null), naNota: i.naNota || (l.nota.length === 1 ? l.nota[0].descricao : null), ...(aPeso && unidades ? { unidades } : {}) };
+    if (['qtd', 'unidade', 'preco', 'valorNota'].every(k => novo[k] === i[k])) return i;
+    mudou = true;
+    return novo;
+  });
+  return mudou ? comItens(c, itens) : c;
 }
 
 /** O mesmo item da lista (ou o mesmo produto) dentro da compra. */
@@ -110,13 +146,13 @@ export function outraMetade(c, compras) {
     const [com, sem] = c.conferencia?.nota ? [c, o] : [o, c];
     const nota = com.conferencia?.nota;
     if (!nota) continue;
-    const quantos = (r, tipo) => r.linhas.filter(l => l.tipo === tipo);
+    const quantos = (r, tipo) => r.linhas.filter(l => l.tipo === tipo || l.peloValor); // só o valor igual não prova que é a mesma compra
     const so = conferirItens(com.itens, nota), junto = conferirItens(juntarItens(com, sem), nota);
     const achou = quantos(so, 'nao_marcado').length - quantos(junto, 'nao_marcado').length;
     const sobrou = quantos(junto, 'nao_veio').length - quantos(so, 'nao_veio').length;
     if (!mesma && !(achou > 0 && achou > sobrou)) continue;
     const daOutra = new Set(sem.itens.map(i => i.id)), tinha = new Set(com.itens.map(i => i.id));
-    const achados = junto.linhas.filter(l => l.item && l.tipo !== 'nao_veio' && daOutra.has(l.item.id) && !tinha.has(l.item.id)).map(l => l.item.nome);
+    const achados = junto.linhas.filter(l => l.item && l.tipo !== 'nao_veio' && !l.peloValor && daOutra.has(l.item.id) && !tinha.has(l.item.id)).map(l => l.item.nome);
     if (!melhor || achou > melhor.achou) melhor = { outra: o, achados, achou };
   }
   return melhor && { outra: melhor.outra, achados: melhor.achados };
