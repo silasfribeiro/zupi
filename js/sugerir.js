@@ -4,7 +4,7 @@ import { normalizar, chave, capitalizar } from './texto.js';
 import { produtosDoDicionario } from './categorias.js';
 
 // O dicionário é escrito sem acento; aqui está como cada palavra aparece na tela.
-const ACENTOS = Object.fromEntries(('abóbora açafrão açaí acém aço açúcar agrião água álcool algodão almôndega alumínio amêndoa antisséptico bebê ' +
+const ACENTOS = Object.fromEntries(('abóbora açafrão açaí acém aço açúcar agrião água álcool algodão almôndega alumínio amêndoa antisséptico avelã bebê ' +
   'brócolis cachaça café camarão cápsula cará carvão chá chão contrafilé coração coxão energético extensão feijão fígado filé fósforo francês fubá ' +
   'gás grão guaraná hambúrguer higiênico hortelã isotônico jiló lâmina lâmpada láctea lenço limão linguiça linhaça líquido louças maçã macarrão ' +
   'mamão manjericão maracujá melão móvel muçarela músculo orégano óleo paçoca pão parmesão pêssego picolé pimentão plástico pó poró ' +
